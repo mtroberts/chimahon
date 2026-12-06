@@ -81,6 +81,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -612,8 +613,11 @@ private fun Controls(controller: AudiobookController, maxPanelHeight: Dp, isPopu
                 }
                 TextPreferenceWidget(
                     title = viewLabel,
-                    subtitle = if (bookView) "Follow the narration on the ebook page."
-                    else "Read one timed line at a time, using subtitles when no book passage matches.",
+                    subtitle = if (bookView) {
+                        "Follow the narration on the ebook page."
+                    } else {
+                        "Read one timed line at a time, using subtitles when no book passage matches."
+                    },
                     onPreferenceClick = { controller.setReadAlong(!bookView) },
                 )
                 TextPreferenceWidget(
@@ -657,8 +661,16 @@ private fun Controls(controller: AudiobookController, maxPanelHeight: Dp, isPopu
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(controller.mode.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f, fill = false))
-                Icon(if (expanded) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    controller.mode.label,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Icon(
+                    if (expanded) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
@@ -693,7 +705,9 @@ private fun Controls(controller: AudiobookController, maxPanelHeight: Dp, isPopu
                 }
             }
             TextButton(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics {
+                    onClick(label = if (bookView) "Switch to Line view" else "Switch to Book view", action = null)
+                },
                 onClick = { controller.setReadAlong(!bookView) },
                 contentPadding = PaddingValues(horizontal = 2.dp),
             ) {
