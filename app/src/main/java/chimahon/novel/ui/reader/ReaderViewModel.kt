@@ -48,6 +48,7 @@ import uy.kohesive.injekt.api.get
 import java.io.File
 import java.text.SimpleDateFormat
 import kotlinx.coroutines.ensureActive
+import chimahon.novel.audiobook.audiobookMatchText
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -1293,7 +1294,8 @@ class ReaderViewModel(
             return
         }
         val current = index
-        val needle = cue.text.filterNot(Char::isWhitespace)
+        val needle = cue.text.audiobookMatchText()
+        if (needle.isEmpty()) return
         audiobookSearch = scope.launch {
             val target = withContext(Dispatchers.IO) {
                 document.linearSpineItems.indices.sortedBy { kotlin.math.abs(it - current) }.firstOrNull { i ->
@@ -1302,7 +1304,7 @@ class ReaderViewModel(
                         val html = document.contentOverride[i] ?: readPackageFile(i) ?: return@firstOrNull false
                         val body = org.jsoup.Jsoup.parse(html).body()
                         body.select("rt,rp,script,style").remove()
-                        body.wholeText().filterNot(Char::isWhitespace).also { audiobookChapters[i] = it }
+                        body.wholeText().audiobookMatchText().also { audiobookChapters[i] = it }
                     }
                     needle in text
                 }

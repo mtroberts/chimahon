@@ -16,6 +16,10 @@ data class SrtLine(
     }
 }
 
+private val cueSeparators = Regex("""[\s\p{Z}\p{P}]+""")
+
+internal fun String.audiobookMatchText(): String = replace(cueSeparators, "")
+
 object SrtParser {
 
     private val TIME_LINE = Regex(
@@ -33,7 +37,7 @@ object SrtParser {
         val text = raw.removePrefix("﻿").replace("\r\n", "\n").replace('\r', '\n')
         val result = ArrayList<SrtLine>()
 
-        for (block in text.split(Regex("\n{2,}"))) {
+        for (block in text.split(Regex("\n[ \t]*\n"))) {
             val rows = block.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
             if (rows.isEmpty()) continue
 
@@ -46,7 +50,7 @@ object SrtParser {
             val end = toMs(g[5], g[6], g[7], g[8])
 
             val content = rows.drop(timeRowIndex + 1)
-                .joinToString("") { clean(it) }
+                .joinToString(" ") { clean(it) }
                 .trim()
             if (content.isEmpty() || end <= start) continue
 

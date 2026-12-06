@@ -26,14 +26,14 @@ window.hoshiReader = {
             while ((node = walker.nextNode())) {
                 if (node.parentElement?.closest('script,style,rt,rp')) continue;
                 for (let i = 0; i < node.length; i++) {
-                    if (/\s/.test(node.data[i])) continue;
+                    if (/[\s\p{P}]/u.test(node.data[i])) continue;
                     characters.push(node.data[i]);
                     offsets.push([node, i]);
                 }
             }
             this.audioIndex = { text: characters.join(''), offsets };
         }
-        const needle = text.replace(/\s/g, '');
+        const needle = text.replace(/[\s\p{P}]/gu, '');
         if (!needle) return false;
         const chapter = this.audioIndex;
         const previous = this.audioCursor;

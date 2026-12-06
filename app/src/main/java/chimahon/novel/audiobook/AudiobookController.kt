@@ -2,14 +2,6 @@ package chimahon.novel.audiobook
 
 import android.content.Context
 import android.content.Intent
-import chimahon.anki.AnkiSentenceAudioFailure
-import chimahon.anki.AnkiSentenceAudioPreparation
-import chimahon.anki.AnkiSentenceAudioSource
-import chimahon.anki.LazyAnkiSentenceAudioProvider
-import com.arthenica.ffmpegkit.FFmpegKitConfig
-import eu.kanade.tachiyomi.ui.player.mining.FfmpegCommandResult
-import eu.kanade.tachiyomi.ui.player.mining.FfmpegRunner
-import java.io.File
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
@@ -18,6 +10,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import chimahon.anki.AnkiSentenceAudioFailure
+import chimahon.anki.AnkiSentenceAudioPreparation
+import chimahon.anki.AnkiSentenceAudioSource
+import chimahon.anki.LazyAnkiSentenceAudioProvider
+import com.arthenica.ffmpegkit.FFmpegKitConfig
+import eu.kanade.tachiyomi.ui.player.mining.FfmpegCommandResult
+import eu.kanade.tachiyomi.ui.player.mining.FfmpegRunner
+import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,8 +28,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * Holds everything the audiobook dial needs: subtitle lines, the audio player,
@@ -57,10 +57,6 @@ class AudiobookController(
     var ready by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
-        private set
-
-    /** One-line status of the audio, shown on screen to help find problems. */
-    var debug by mutableStateOf("")
         private set
 
     val mode: PlayMode
@@ -223,14 +219,12 @@ class AudiobookController(
         val mp = player
         val line = lines.getOrNull(index)
         if (mp == null || line == null) {
-            debug = "sin reproductor listo"
             return
         }
-        pause("nueva línea")
+        pause()
         currentEndMs = line.endMs + TAIL_MS
         pendingPlay = true
         seeking = true
-        debug = "buscando ${line.startMs} ms"
         mp.setOnSeekCompleteListener {
             seeking = false
             watchdogJob?.cancel()
@@ -249,7 +243,6 @@ class AudiobookController(
         runCatching { mp.seekTo(line.startMs, MediaPlayer.SEEK_CLOSEST) }
             .onFailure {
                 seeking = false
-                debug = "seek falló: ${it.message}"
                 startPlayer(mp)
             }
     }
@@ -265,11 +258,9 @@ class AudiobookController(
             }
             mp.start()
             isPlaying = true
-            debug = "suena: ${mp.currentPosition} ms -> ${currentEndMs} ms"
             startPolling(mp)
         }.onFailure {
             isPlaying = false
-            debug = "no arrancó: ${it.message ?: it.javaClass.simpleName}"
             error = "Playback failed (${it.message ?: it.javaClass.simpleName})"
         }
     }
@@ -288,7 +279,7 @@ class AudiobookController(
                             persist()
                         }
                     } else if (position >= currentEndMs) {
-                        pause("fin de la línea (pos $position ms)")
+                        pause()
                         break
                     }
                 }
@@ -297,14 +288,13 @@ class AudiobookController(
         }
     }
 
-    fun pause(reason: String = "pausa") {
+    fun pause() {
         pendingPlay = false
         seeking = false
         watchdogJob?.cancel()
         pollJob?.cancel()
         runCatching { if (player?.isPlaying == true) player?.pause() }
         isPlaying = false
-        debug = reason
     }
 
     /** Reload the files after an error (or after permission was lost and re-granted). */
@@ -332,8 +322,8 @@ class AudiobookController(
         if (!changed) return
         activeIndex = index
         persist()
-        pause("nueva línea")
-        if (shouldAutoPlay(lines[index])) playLine(index) else debug = "modo ${mode.name}: no suena sola"
+        pause()
+        if (shouldAutoPlay(lines[index])) playLine(index)
     }
 
     /** Explicit jump (tap on a line, previous/next). [forcePlay] ignores the mode. */
@@ -353,11 +343,11 @@ class AudiobookController(
 
     fun selectSentence(sentence: String): SrtLine? {
         pause()
-        val text = sentence.filterNot(Char::isWhitespace)
+        val text = sentence.audiobookMatchText()
         if (text.isEmpty()) return null
         val cue = lines.asSequence().filter {
-            val candidate = it.text.filterNot(Char::isWhitespace)
-            candidate.contains(text) || text.contains(candidate)
+            val candidate = it.text.audiobookMatchText()
+            candidate.isNotEmpty() && (candidate.contains(text) || text.contains(candidate))
         }.minByOrNull { kotlin.math.abs(it.index - activeIndex) } ?: return null
         activeIndex = cue.index
         persist()
