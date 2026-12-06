@@ -48,6 +48,8 @@ class AudiobookController(
         private set
     var lines by mutableStateOf<List<SrtLine>>(emptyList())
         private set
+    var readingLines by mutableStateOf<List<SrtLine>>(emptyList())
+        private set
     var activeIndex by mutableIntStateOf(0)
         private set
     var isPlaying by mutableStateOf(false)
@@ -235,6 +237,7 @@ class AudiobookController(
                 player = mp
                 appliedSpeed = 1f
                 lines = parsed
+                readingLines = parsed
                 val chosen = selection ?: candidate
                 val sameEdition = !manual && chosen.audioName != null && chosen.srtName != null &&
                     chosen.audioName == state.audioName && chosen.srtName == state.srtName
@@ -499,9 +502,14 @@ class AudiobookController(
         PlayMode.MANUAL -> false
     }
 
+    fun applyBookText(source: List<SrtLine>, passages: Map<Int, String>) {
+        if (source !== lines || passages.isEmpty()) return
+        readingLines = source.map { line -> passages[line.index]?.let { line.copy(text = it) } ?: line }
+    }
+
     fun selectSentence(sentence: String, offset: Int): SrtLine? {
         pause()
-        val cue = lines.cueAt(sentence, offset, activeIndex) ?: return null
+        val cue = readingLines.cueAt(sentence, offset, activeIndex) ?: return null
         if (cue.index != activeIndex) state = state.copy(positionMs = null)
         activeIndex = cue.index
         persist()

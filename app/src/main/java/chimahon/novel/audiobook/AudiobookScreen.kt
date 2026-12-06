@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -152,17 +153,19 @@ fun AudiobookScreen(
     val playingView = controller.ready && controller.draft == null && controller.error == null && !controller.loading
     val compact = bookView && playingView
     val lines = controller.lines
-    var bookLines by remember(lines) { mutableStateOf(emptyMap<Int, String>()) }
-    LaunchedEffect(lines, bookView) {
-        if (!bookView && lines.isNotEmpty() && bookLines.isEmpty()) bookLines = bookCueText(lines)
+    var controlsHidden by remember { mutableStateOf(false) }
+    val collapsed = playingView && controlsHidden
+    LaunchedEffect(lines) {
+        if (lines.isNotEmpty()) controller.applyBookText(lines, bookCueText(lines))
     }
-    val activeCue = controller.lines.getOrNull(controller.activeIndex)
-    LaunchedEffect(compact, activeCue, controller.lines) {
+    val readingLines = controller.readingLines
+    val activeCue = readingLines.getOrNull(controller.activeIndex)
+    LaunchedEffect(compact, activeCue, readingLines) {
         val index = controller.activeIndex
         onFollow(
             activeCue.takeIf { compact },
-            controller.lines.getOrNull(index - 1)?.text.orEmpty(),
-            controller.lines.getOrNull(index + 1)?.text.orEmpty(),
+            readingLines.getOrNull(index - 1)?.text.orEmpty(),
+            readingLines.getOrNull(index + 1)?.text.orEmpty(),
         )
     }
     DisposableEffect(controller, compact) {
@@ -237,7 +240,6 @@ fun AudiobookScreen(
                 )
                 controller.loading || !controller.ready -> LoadingScreen(Modifier.weight(1f).fillMaxWidth())
                 !bookView -> Dial(
-                    bookLines = bookLines,
                     controller = controller,
                     fontFamily = fontFamily,
                     fontSize = settings.fontSize.toFloat(),
@@ -249,46 +251,54 @@ fun AudiobookScreen(
                     modifier = Modifier.weight(1f),
                 )
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to book")
-                }
-                if (playingView) {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        ReadingView(controller)
+            if (!collapsed) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to book")
                     }
-                } else {
-                    Text(
-                        text = title,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                Box {
-                    IconButton(onClick = { menuOpen = true }, enabled = !controller.loading) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "Audiobook options")
+                    if (playingView) {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            ReadingView(controller)
+                        }
+                    } else {
+                        Text(
+                            text = title,
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text("Change files") }, onClick = {
-                            menuOpen = false
-                            controller.changeFiles()
-                        })
-                        DropdownMenuItem(text = { Text("Use files in book folder") }, onClick = {
-                            menuOpen = false
-                            controller.useFolder()
-                        })
+                    Box {
+                        IconButton(onClick = { menuOpen = true }, enabled = !controller.loading) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Audiobook options")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            if (playingView) {
+                                DropdownMenuItem(text = { Text("Hide controls") }, onClick = {
+                                    menuOpen = false
+                                    controlsHidden = true
+                                })
+                            }
+                            DropdownMenuItem(text = { Text("Change files") }, onClick = {
+                                menuOpen = false
+                                controller.changeFiles()
+                            })
+                            DropdownMenuItem(text = { Text("Use files in book folder") }, onClick = {
+                                menuOpen = false
+                                controller.useFolder()
+                            })
+                        }
                     }
                 }
             }
-            if (playingView) Controls(controller)
+            if (playingView) Controls(controller, collapsed, onExpand = { controlsHidden = false })
         }
     }
 }
@@ -346,7 +356,6 @@ private fun SetupPane(controller: AudiobookController, modifier: Modifier = Modi
 
 @Composable
 private fun Dial(
-    bookLines: Map<Int, String>,
     controller: AudiobookController,
     fontFamily: FontFamily?,
     fontSize: Float,
@@ -474,7 +483,7 @@ private fun Dial(
                 }
                 val fog by animateFloatAsState(target, label = "fog")
 
-                val displayText = bookLines[index] ?: line.text
+                val displayText = controller.readingLines[index].text
                 DialLine(
                     text = displayText,
                     fontFamily = fontFamily,
@@ -587,25 +596,33 @@ private fun DialLine(
 // ------------------------------------------------------------------ controls
 
 @Composable
-private fun Controls(controller: AudiobookController) {
+private fun Controls(controller: AudiobookController, collapsed: Boolean, onExpand: () -> Unit) {
     val total = controller.lines.size
     val active = controller.activeIndex
 
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LinearProgressIndicator(
-                progress = { (active + 1f) / total.coerceAtLeast(1) },
-                modifier = Modifier.weight(1f),
-            )
-            Text("${active + 1} / $total", style = MaterialTheme.typography.labelSmall)
+        if (!collapsed) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LinearProgressIndicator(
+                    progress = { (active + 1f) / total.coerceAtLeast(1) },
+                    modifier = Modifier.weight(1f),
+                )
+                Text("${active + 1} / $total", style = MaterialTheme.typography.labelSmall)
+            }
         }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                PlaybackMode(controller)
+                if (collapsed) {
+                    IconButton(onClick = onExpand) {
+                        Icon(Icons.Filled.ExpandLess, contentDescription = "Show controls")
+                    }
+                } else {
+                    PlaybackMode(controller)
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
@@ -641,7 +658,9 @@ private fun Controls(controller: AudiobookController) {
             }
 
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                TextButton(onClick = controller::cycleSpeed) { Text("${controller.state.speed}×") }
+                if (!collapsed) {
+                    TextButton(onClick = controller::cycleSpeed) { Text("${controller.state.speed}×") }
+                }
             }
         }
     }

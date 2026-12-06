@@ -214,11 +214,13 @@ fun ReaderWebView(
                         Log.d("ReaderWebView", "onPageStarted: url=$url")
                         alpha = 0f
                         visibility = View.VISIBLE
+                        pageReady = false
                         lastLoadedUrl = null
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         Log.d("ReaderWebView", "onPageFinished: url=$url, size=${view?.width}x${view?.height}")
+                        pageReady = true
                         injectReader()
                     }
 
@@ -409,6 +411,7 @@ private class ReaderAndroidWebView(
     var pendingProgress: Double = 0.0
     var lastAppliedSettings: ReaderSettings = readerSettings
 
+    internal var pageReady = false
     internal var lastLoadedUrl: String? = null
     internal var lastLoadedWidth: Int = -1
     internal var lastLoadedHeight: Int = -1
@@ -545,10 +548,14 @@ private class ReaderAndroidWebView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0 && (w != oldw || h != oldh) && lastLoadedUrl != null && !isImageOnly) {
+        if (w > 0 && h > 0 && (w != oldw || h != oldh) && pageReady) {
             lastLoadedWidth = w
             lastLoadedHeight = h
-            post { applySettings(readerSettings) }
+            post {
+                if (pageReady) {
+                    if (isImageOnly) injectReader() else applySettings(readerSettings)
+                }
+            }
         }
     }
 

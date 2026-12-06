@@ -17,6 +17,9 @@ internal class BookCueText(lines: List<SrtLine>) {
 
     fun addChapter(html: String) {
         val body = audiobookBody(html)
+        for (node in body.getAllElements().flatMap { it.textNodes() }) {
+            if ('\n' in node.wholeText) node.text(node.wholeText.replace('\n', ' '))
+        }
         body.select("p,div,li,h1,h2,h3,h4,h5,h6").forEach { it.appendText("\n") }
         var previous = ""
         var middle = ""
@@ -26,8 +29,11 @@ internal class BookCueText(lines: List<SrtLine>) {
             val left = indices[previous]?.singleOrNull()
             val right = indices[key]?.singleOrNull()
             if (left != null && right == left + 2 && middle.isNotEmpty()) {
-                val length = keys[left + 1].length
-                if (middle.audiobookMatchText().length in maxOf(1, length / 2)..(length * 2)) {
+                val cue = keys[left + 1]
+                val passage = middle.audiobookMatchText()
+                if (passage.length in maxOf(1, cue.length / 2)..(cue.length * 2) &&
+                    (cue.commonPrefixWith(passage).length >= 2 || cue.commonSuffixWith(passage).length >= 2)
+                ) {
                     between.record(left + 1, middle)
                 }
             }
@@ -56,6 +62,7 @@ internal class BookCueText(lines: List<SrtLine>) {
                     val end = i + cue.length
                     var startOffset = offsets[i]
                     var endOffset = offsets[end - 1] + 1
+                    if (insideWord(line, startOffset) || insideWord(line, endOffset)) continue
                     if (i == 0) startOffset = 0 else {
                         while (startOffset > offsets[i - 1] + 1 && line[startOffset - 1] in openingMarks) startOffset--
                     }
@@ -68,6 +75,13 @@ internal class BookCueText(lines: List<SrtLine>) {
         return key
     }
 
+    private fun insideWord(line: String, offset: Int): Boolean {
+        if (offset !in 1 until line.length) return false
+        fun Char.isWordLetter() = isDigit() || Character.UnicodeScript.of(code) in wordScripts
+        return line[offset - 1].isWordLetter() && line[offset].isWordLetter()
+    }
+
+    private val wordScripts = setOf(Character.UnicodeScript.LATIN, Character.UnicodeScript.GREEK, Character.UnicodeScript.CYRILLIC)
     private val openingMarks = "「『（〈《【“‘(["
 
     // Different renderings of repeated words are ambiguous without more context.
@@ -77,7 +91,7 @@ internal class BookCueText(lines: List<SrtLine>) {
 
     fun result(): Map<Int, String> = buildMap {
         this@BookCueText.keys.forEachIndexed { index, key ->
-            (matches[key] ?: between[index])?.let { put(index, it) }
+            (between[index] ?: matches[key])?.let { put(index, it) }
         }
     }
 }
