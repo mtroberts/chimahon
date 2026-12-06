@@ -12,6 +12,7 @@ import chimahon.anki.AnkiSentenceAudioPreparation
 import chimahon.anki.AnkiSentenceAudioSource
 import com.arthenica.ffmpegkit.FFmpegKitConfig
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -207,7 +208,22 @@ internal data class SentenceAudioCaptureRequest(
     val input: SentenceAudioInputSpec?,
     val startSeconds: Double?,
     val endSeconds: Double?,
-)
+) {
+    fun withSubtitlePadding(preferences: SubtitlePreferences): SentenceAudioCaptureRequest {
+        val range = validRangeOrNull() ?: return this
+        val limit = SubtitlePreferences.AUDIO_PADDING_MAX_MILLIS
+        val before = preferences.subtitleAudioPaddingBeforeMillis().get().coerceIn(0, limit) / 1000.0
+        val after = preferences.subtitleAudioPaddingAfterMillis().get().coerceIn(0, limit) / 1000.0
+        return copy(startSeconds = (range.start - before).coerceAtLeast(0.0), endSeconds = range.endInclusive + after)
+    }
+
+    fun validRangeOrNull(): ClosedFloatingPointRange<Double>? {
+        val start = startSeconds ?: return null
+        val end = endSeconds ?: return null
+        return start.takeIf { it.isFinite() && it >= 0.0 }
+            ?.let { validStart -> end.takeIf { it.isFinite() && it > validStart }?.let { validStart..it } }
+    }
+}
 
 internal interface SentenceAudioInputLease : Closeable {
     val ffmpegValue: String
@@ -250,13 +266,6 @@ internal class SentenceAudioCaptureService(
             SentenceAudioDiagnosticStage.AUDIO_EXTRACTION,
         )
     }
-    private fun SentenceAudioCaptureRequest.validRangeOrNull(): ClosedFloatingPointRange<Double>? {
-        val start = startSeconds ?: return null
-        val end = endSeconds ?: return null
-        return start.takeIf { it.isFinite() && it >= 0.0 }
-            ?.let { validStart -> end.takeIf { it.isFinite() && it > validStart }?.let { validStart..it } }
-    }
-
     private suspend fun extract(input: SentenceAudioInputSpec, range: ClosedFloatingPointRange<Double>): AnkiSentenceAudioPreparation {
         val primary = executeOnce(input, range)
         if (primary is AnkiSentenceAudioPreparation.Ready) return primary
