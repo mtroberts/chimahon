@@ -493,13 +493,7 @@ class AudiobookController(
         activeIndex = index
         state = state.copy(positionMs = null)
         persist()
-        if (shouldAutoPlay(lines[index])) playLine(index)
-    }
-
-    private fun shouldAutoPlay(line: SrtLine): Boolean = when (mode) {
-        PlayMode.CONTINUOUS, PlayMode.ALL -> true
-        PlayMode.QUOTES -> line.isQuote
-        PlayMode.MANUAL -> false
+        if (mode != PlayMode.MANUAL) playLine(index)
     }
 
     fun applyBookText(source: List<SrtLine>, passages: Map<Int, String>) {

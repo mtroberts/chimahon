@@ -15,7 +15,6 @@ import java.util.WeakHashMap
 enum class PlayMode(val label: String, val description: String) {
     CONTINUOUS("Continuous", "Keep playing through the following cues."),
     ALL("Each cue", "Play the selected cue, then pause."),
-    QUOTES("Dialogue", "Automatically play selected cues that start with a quotation mark."),
     MANUAL("Manual", "Browse silently. Press Play to hear the selected cue."),
 }
 
@@ -59,6 +58,7 @@ object AudiobookStore {
         val file = fileFor(context, bookKey)
         runCatching { json.decodeFromString<AudiobookState>(AtomicFile(file).readFully().decodeToString()) }
             .getOrDefault(AudiobookState())
+            .let { if (it.mode == "QUOTES") it.copy(mode = PlayMode.MANUAL.name) else it }
     }
 
     @Synchronized

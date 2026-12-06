@@ -8,15 +8,7 @@ data class SrtLine(
     val startMs: Long,
     val endMs: Long,
     val text: String,
-) {
-    /** Dialogue lines in Japanese novels start with a quote bracket. */
-    val isQuote: Boolean
-        get() = text.firstOrNull()?.let { it in QUOTE_OPENERS } == true
-
-    private companion object {
-        const val QUOTE_OPENERS = "「『（(“\"〈《【"
-    }
-}
+)
 
 internal val cueSeparators = Regex("""[\s\p{Z}\p{P}]+""")
 
