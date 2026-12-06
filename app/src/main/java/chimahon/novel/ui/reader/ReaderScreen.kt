@@ -293,7 +293,10 @@ fun ReaderScreen(
         var webViewHeightDp by remember { mutableStateOf<Dp?>(null) }
         val density = LocalDensity.current
 
-        val heightModifier = if (webViewHeightDp != null) {
+        var toolbarHeight by remember(showAudiobook) { mutableIntStateOf(0) }
+        val heightModifier = if (showAudiobook && bookAudio != null && toolbarHeight > 0) {
+            Modifier.height((maxHeight - with(density) { toolbarHeight.toDp() }).coerceAtLeast(0.dp))
+        } else if (webViewHeightDp != null) {
             Modifier.requiredHeight(webViewHeightDp!!)
         } else {
             Modifier
@@ -440,7 +443,7 @@ fun ReaderScreen(
 
             // Top HUD
             AnimatedVisibility(
-                visible = showHud,
+                visible = showHud && !showAudiobook,
                 enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter)
@@ -458,7 +461,7 @@ fun ReaderScreen(
 
             // Bottom HUD
             AnimatedVisibility(
-                visible = showHud,
+                visible = showHud && !showAudiobook,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                 modifier = Modifier
@@ -549,6 +552,7 @@ fun ReaderScreen(
                     title = readyVm.document.title().orEmpty(),
                     isPopupActive = isPopupActive,
                     modifier = Modifier.align(Alignment.BottomCenter),
+                    onToolbarHeight = { toolbarHeight = it },
                     onBookController = { bookAudio = it },
                     onFollow = readyVm::followAudiobookCue,
                     onLookup = onLookupRequested,

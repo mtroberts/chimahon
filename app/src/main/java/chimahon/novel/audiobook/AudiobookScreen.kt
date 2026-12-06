@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,8 +41,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.AudioFile
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -72,9 +73,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -133,6 +138,7 @@ fun AudiobookScreen(
     onLookup: (ReaderLookup) -> Unit,
     onDismissPopup: () -> Unit,
     onFollow: (SrtLine?, String, String) -> Unit,
+    onToolbarHeight: (Int) -> Unit,
     onBookController: (AudiobookController?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -206,7 +212,7 @@ fun AudiobookScreen(
     // Surface sets the default text/icon color from the reader theme (otherwise they are black).
     Surface(
         modifier = modifier
-            .then(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
+            .then(if (compact) Modifier.fillMaxWidth().onSizeChanged { onToolbarHeight(it.height) } else Modifier.fillMaxSize())
             // Swallow taps so nothing reaches the EPUB underneath.
             .pointerInput(Unit) { detectTapGestures { } },
         color = MaterialTheme.colorScheme.background,
@@ -247,7 +253,7 @@ fun AudiobookScreen(
                 }
                 if (playingView) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        PlaybackMode(controller)
+                        ReadingView(controller)
                     }
                 } else {
                     Text(
@@ -590,13 +596,7 @@ private fun Controls(controller: AudiobookController) {
         }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                val readAlong = controller.state.readAlong
-                IconButton(onClick = { controller.setReadAlong(!readAlong) }) {
-                    Icon(
-                        if (readAlong) Icons.Outlined.Subtitles else Icons.Outlined.MenuBook,
-                        contentDescription = if (readAlong) "Switch to transcript" else "Switch to read along",
-                    )
-                }
+                PlaybackMode(controller)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
@@ -639,32 +639,66 @@ private fun Controls(controller: AudiobookController) {
 }
 
 @Composable
-private fun PlaybackMode(controller: AudiobookController) {
+private fun ReadingView(controller: AudiobookController) {
     var open by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .combinedClickable(onClick = { open = true }, onLongClick = { open = true })
-            .padding(horizontal = 12.dp)
-            .height(48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(controller.mode.label, style = MaterialTheme.typography.labelLarge)
+    val bookText = controller.state.readAlong
+    TextButton(onClick = { open = true }) {
+        Text(if (bookText) "Book text" else "Subtitles")
         Icon(Icons.Filled.ExpandMore, contentDescription = null)
     }
     if (open) {
         AdaptiveSheet(onDismissRequest = { open = false }) {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(vertical = 8.dp)) {
+                HeadingItem("Reading view")
+                ReadingOption("Book text", "Follow the narration on the ebook page.", bookText) {
+                    controller.setReadAlong(true)
+                    open = false
+                }
+                ReadingOption("Subtitles", "Browse the timed lines from the SRT file.", !bookText) {
+                    controller.setReadAlong(false)
+                    open = false
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadingOption(label: String, description: String, checked: Boolean, onClick: () -> Unit) {
+    TextPreferenceWidget(
+        modifier = Modifier.semantics {
+            selected = checked
+            role = Role.RadioButton
+        },
+        title = label,
+        subtitle = description,
+        widget = { RadioButton(selected = checked, onClick = null) },
+        onPreferenceClick = onClick,
+    )
+}
+
+@Composable
+private fun PlaybackMode(controller: AudiobookController) {
+    var open by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier.size(48.dp).combinedClickable(
+            role = Role.Button,
+            onClick = { open = true },
+            onLongClick = { open = true },
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Filled.Tune, contentDescription = "Playback mode, ${controller.mode.label}")
+    }
+    if (open) {
+        AdaptiveSheet(onDismissRequest = { open = false }) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(vertical = 8.dp)) {
                 HeadingItem("Playback mode")
                 PlayMode.entries.forEach { mode ->
-                    TextPreferenceWidget(
-                        title = mode.label,
-                        subtitle = mode.description,
-                        widget = { RadioButton(selected = mode == controller.mode, onClick = null) },
-                        onPreferenceClick = {
-                            controller.setMode(mode)
-                            open = false
-                        },
-                    )
+                    ReadingOption(mode.label, mode.description, mode == controller.mode) {
+                        controller.setMode(mode)
+                        open = false
+                    }
                 }
             }
         }
