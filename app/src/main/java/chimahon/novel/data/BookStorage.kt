@@ -1,5 +1,6 @@
 package chimahon.novel.data
 
+import chimahon.novel.audiobook.AudiobookStore
 import chimahon.novel.data.epub.EpubBook
 import chimahon.novel.data.epub.EpubParseException
 import chimahon.novel.data.epub.EpubParser
@@ -8,6 +9,9 @@ import eu.kanade.tachiyomi.util.lang.Hash
 import tachiyomi.domain.novel.repository.NovelRepository
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 
 object BookStorage {
@@ -240,12 +244,21 @@ object BookStorage {
         }
     }
 
-    fun deleteBook(context: android.content.Context, bookId: String): Boolean {        var deletedAny = false
+    suspend fun deleteBook(context: android.content.Context, bookId: String): Boolean = withContext(Dispatchers.IO) {
+        LocalNovelFiles.mutationLock.withLock { deleteBookFiles(context, bookId) }
+    }
+
+    private suspend fun deleteBookFiles(context: android.content.Context, bookId: String): Boolean {
+        val deleted = mutableSetOf<String>()
+        val failed = mutableSetOf<String>()
+        fun recordDeletion(key: String, success: Boolean) {
+            if (success) deleted.add(key) else failed.add(key)
+        }
         // Public original first, UniFile-first (one path for file and tree
         // schemes alike).
         runCatching { LocalNovelFiles.publicRootUni(context)?.findFile(bookId) }
             .getOrNull()?.takeIf { it.isDirectory }?.let { uni ->
-                if (runCatching { uni.delete() }.getOrDefault(false)) deletedAny = true
+                recordDeletion(bookId, runCatching { uni.delete() }.getOrDefault(false))
             }
         // Private/File copies. getBookDirectory is extraction-aware, but a
         // File-public hit shadows the extracted cache, so it goes explicitly below.
@@ -260,12 +273,20 @@ object BookStorage {
                 .map { getBookDirectory(context, it.id) }
         }.getOrNull().orEmpty()
 
-        (duplicateDirs + bookDir).distinctBy { it.absolutePath }
-            .filter { it.exists() }
-            .forEach { if (delete(it)) deletedAny = true }
-        LocalNovelFiles.extractedCacheDir(context, bookId).takeIf { it.exists() }?.let {
-            if (delete(it)) deletedAny = true
+        val cache = LocalNovelFiles.extractedCacheDir(context, bookId)
+        // A cache may still be present while the provider holding the original is unavailable.
+        var cacheDeleted = false
+        for (dir in (duplicateDirs + bookDir + cache).distinct()) {
+            if (!dir.exists()) continue
+            val success = delete(dir)
+            if (dir.parentFile == cache.parentFile) {
+                if (success) cacheDeleted = true else failed.add(dir.name)
+            } else {
+                recordDeletion(dir.name, success)
+            }
         }
+        AudiobookStore.delete(context, deleted - failed)
+        val deletedAny = cacheDeleted || deleted.isNotEmpty()
         if (deletedAny) {
             chimahon.widget.ImmersionWidgetSignals.notifyNovelsChanged()
         }

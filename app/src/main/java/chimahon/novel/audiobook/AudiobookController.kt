@@ -92,6 +92,7 @@ class AudiobookController(
     var draft by mutableStateOf<AudiobookState?>(null)
         private set
 
+    private val storeSession = AudiobookStore.open(bookKey)
     private val restoreJob: Job
     private var restored = false
 
@@ -547,7 +548,7 @@ class AudiobookController(
 
     private fun persist() {
         state = state.copy(lineIndex = activeIndex)
-        AudiobookStore.save(context, bookKey, state)
+        AudiobookStore.save(context, storeSession, state)
     }
 
     private fun releasePlayer() {

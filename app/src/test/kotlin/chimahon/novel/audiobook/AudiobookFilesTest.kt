@@ -14,12 +14,32 @@ import java.io.File
 
 class AudiobookFilesTest {
     @Test
+    fun `book deletion invalidates stale readers and a reimport can save fresh state`(@TempDir dir: File): Unit = runBlocking {
+        val context = mockk<Context>()
+        every { context.applicationContext } returns context
+        every { context.filesDir } returns dir
+        val previous = AudiobookStore.open("book")
+        val state = AudiobookState(lineIndex = 12, readAlong = true)
+        AudiobookStore.save(context, previous, state)
+        AudiobookStore.save(context, AudiobookStore.open("other"), state)
+        AudiobookStore.delete(context, setOf("book"))
+        AudiobookStore.save(context, previous, state)
+        AudiobookStore.load(context, "book") shouldBe AudiobookState()
+        AudiobookStore.load(context, "other") shouldBe state
+
+        val fresh = AudiobookState(lineIndex = 2)
+        AudiobookStore.save(context, AudiobookStore.open("book"), fresh)
+        AudiobookStore.save(context, previous, state)
+        AudiobookStore.load(context, "book") shouldBe fresh
+    }
+
+    @Test
     fun `cancelling a replacement preserves both files and the saved cue on reopen`(@TempDir dir: File): Unit = runBlocking {
         val context = mockk<Context>(relaxed = true)
         every { context.applicationContext } returns context
         every { context.filesDir } returns dir
         val saved = AudiobookState(audioUri = "content://audio", srtUri = "content://original", lineIndex = 12)
-        AudiobookStore.save(context, "book", saved)
+        AudiobookStore.save(context, AudiobookStore.open("book"), saved)
 
         val controller = AudiobookController(context, "book", this)
         withTimeout(5000) {

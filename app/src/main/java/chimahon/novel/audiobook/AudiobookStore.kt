@@ -2,12 +2,14 @@ package chimahon.novel.audiobook
 
 import android.content.Context
 import androidx.core.util.AtomicFile
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.WeakHashMap
 
 /** How lines react when the dial lands on them. */
 enum class PlayMode(val label: String, val description: String) {
@@ -39,13 +41,18 @@ object AudiobookStore {
     }
 
     private fun fileFor(context: Context, bookKey: String): File {
-        val dir = File(context.filesDir, "audiobook").apply { mkdirs() }
+        val dir = File(context.filesDir, "audiobook")
         val safe = java.util.UUID.nameUUIDFromBytes(bookKey.toByteArray()).toString()
         return File(dir, "$safe.json")
     }
 
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private val pending = mutableMapOf<String, AudiobookState>()
+    // Deleting a book invalidates its open readers, including late saves from release().
+    internal class Session(val bookKey: String)
+    private val pending = WeakHashMap<Session, AudiobookState?>()
+
+    @Synchronized
+    internal fun open(bookKey: String) = Session(bookKey).also { pending[it] = null }
 
     suspend fun load(context: Context, bookKey: String): AudiobookState = withContext(writer) {
         val file = fileFor(context, bookKey)
@@ -54,12 +61,23 @@ object AudiobookStore {
     }
 
     @Synchronized
-    fun save(context: Context, bookKey: String, state: AudiobookState) {
+    internal fun save(context: Context, session: Session, state: AudiobookState) {
+        if (session !in pending) return
         val app = context.applicationContext
-        if (pending.put(bookKey, state) != null) return
+        if (pending.put(session, state) != null) return
         writer.executor.execute {
-            val latest = synchronized(this) { pending.remove(bookKey)!! }
-            write(app, bookKey, latest)
+            val latest = synchronized(this) {
+                pending[session]?.also { pending[session] = null }
+            } ?: return@execute
+            write(app, session.bookKey, latest)
+        }
+    }
+
+    suspend fun delete(context: Context, bookKeys: Set<String>) {
+        if (bookKeys.isEmpty()) return
+        withContext(writer + NonCancellable) {
+            synchronized(this@AudiobookStore) { pending.keys.removeAll { it.bookKey in bookKeys } }
+            for (key in bookKeys) AtomicFile(fileFor(context, key)).delete()
         }
     }
 
