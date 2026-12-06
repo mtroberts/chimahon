@@ -17,7 +17,7 @@ internal class BookCueText(lines: List<SrtLine>) {
 
     fun addChapter(html: String) {
         val body = audiobookBody(html)
-        body.select("p,div,li,h1,h2,h3,h4,h5,h6").appendText("\n")
+        body.select("p,div,li,h1,h2,h3,h4,h5,h6").forEach { it.appendText("\n") }
         var previous = ""
         var middle = ""
         for (line in body.wholeText().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }) {
@@ -76,7 +76,7 @@ internal class BookCueText(lines: List<SrtLine>) {
     }
 
     fun result(): Map<Int, String> = buildMap {
-        keys.forEachIndexed { index, key ->
+        this@BookCueText.keys.forEachIndexed { index, key ->
             (matches[key] ?: between[index])?.let { put(index, it) }
         }
     }
