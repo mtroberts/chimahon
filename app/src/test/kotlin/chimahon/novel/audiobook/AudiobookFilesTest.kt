@@ -19,6 +19,7 @@ class AudiobookFilesTest {
         every { context.applicationContext } returns context
         every { context.filesDir } returns dir
         val previous = AudiobookStore.open("book")
+        AudiobookStore.open("book") shouldBe previous
         val state = AudiobookState(lineIndex = 12, readAlong = true)
         AudiobookStore.save(context, previous, state)
         AudiobookStore.save(context, AudiobookStore.open("other"), state)

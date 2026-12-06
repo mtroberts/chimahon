@@ -5,13 +5,16 @@ import chimahon.novel.data.epub.EpubBook
 import chimahon.novel.data.epub.EpubParseException
 import chimahon.novel.data.epub.EpubParser
 import chimahon.novel.source.LocalNovelFiles
+import chimahon.novel.source.NovelLocalSource
+import chimahon.novel.ui.detail.SourceChapterBookBuilder
 import eu.kanade.tachiyomi.util.lang.Hash
-import tachiyomi.domain.novel.repository.NovelRepository
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import tachiyomi.domain.novel.model.Novel
+import tachiyomi.domain.novel.repository.NovelRepository
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.io.File
 
 object BookStorage {
@@ -200,6 +203,10 @@ object BookStorage {
     fun firstReadableDir(vararg candidates: File): File? =
         candidates.firstOrNull { hasImportedBookContent(it) }
 
+    private fun containsBook(directory: File): Boolean =
+        directory.listFiles()?.any { it.isFile && it.extension.equals("epub", ignoreCase = true) } == true ||
+            hasImportedBookContent(directory)
+
     /**
      * Single readability verdict shared by the badge and the tap handler's
      * gate: extracted content anywhere, a loose `.epub` waiting in a public
@@ -209,12 +216,7 @@ object BookStorage {
     fun hasReadableBookContent(context: android.content.Context, bookId: String): Boolean {
         if (bookId.isBlank()) return false
         val dir = getBookDirectory(context, bookId)
-        if (hasImportedBookContent(dir)) return true
-        if (dir.isDirectory && dir.listFiles()
-            ?.any { it.isFile && it.extension.equals("epub", ignoreCase = true) } == true
-        ) {
-            return true
-        }
+        if (containsBook(dir)) return true
         if (LocalNovelFiles.hasPublicBookEpub(context, bookId)) return true
         if (hasImportedBookContent(LocalNovelFiles.extractedCacheDir(context, bookId))) return true
         return false
@@ -275,18 +277,20 @@ object BookStorage {
 
         val cache = LocalNovelFiles.extractedCacheDir(context, bookId)
         // A cache may still be present while the provider holding the original is unavailable.
-        var cacheDeleted = false
+        var deletedAny = deleted.isNotEmpty()
         for (dir in (duplicateDirs + bookDir + cache).distinct()) {
             if (!dir.exists()) continue
+            val ownsBook = dir.parentFile != cache.parentFile && containsBook(dir)
             val success = delete(dir)
-            if (dir.parentFile == cache.parentFile) {
-                if (success) cacheDeleted = true else failed.add(dir.name)
-            } else {
-                recordDeletion(dir.name, success)
-            }
+            if (success) deletedAny = true
+            if (!success || ownsBook) recordDeletion(dir.name, success)
         }
-        AudiobookStore.delete(context, deleted - failed)
-        val deletedAny = cacheDeleted || deleted.isNotEmpty()
+        val removed = deleted - failed
+        // Older local-source detail screens opened the same EPUB under a source reader key.
+        val oldSourceKeys = removed.map { folder ->
+            SourceChapterBookBuilder.bookId(Novel.LOCAL_SOURCE_ID, NovelLocalSource.novelUrl(folder))
+        }
+        AudiobookStore.delete(context, removed + oldSourceKeys)
         if (deletedAny) {
             chimahon.widget.ImmersionWidgetSignals.notifyNovelsChanged()
         }

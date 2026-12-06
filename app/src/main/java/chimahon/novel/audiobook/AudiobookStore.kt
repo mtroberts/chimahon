@@ -52,7 +52,8 @@ object AudiobookStore {
     private val pending = WeakHashMap<Session, AudiobookState?>()
 
     @Synchronized
-    internal fun open(bookKey: String) = Session(bookKey).also { pending[it] = null }
+    internal fun open(bookKey: String): Session =
+        pending.keys.firstOrNull { it.bookKey == bookKey } ?: Session(bookKey).also { pending[it] = null }
 
     suspend fun load(context: Context, bookKey: String): AudiobookState = withContext(writer) {
         val file = fileFor(context, bookKey)
