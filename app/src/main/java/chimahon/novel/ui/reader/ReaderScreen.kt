@@ -549,7 +549,7 @@ fun ReaderScreen(
         // Audiobook dial: full-screen layer on top of the EPUB. The dictionary popup is drawn
         // by the activity after this screen, so it appears above the dial.
         if (showAudiobook && readyVm != null) {
-            androidx.activity.compose.BackHandler(enabled = true) { showAudiobook = false }
+            androidx.activity.compose.BackHandler(enabled = !isPopupActive) { showAudiobook = false }
             val audiobookSettings = readyVm.getReaderSettings(context)
             ReaderThemedArea(audiobookSettings) {
                 chimahon.novel.audiobook.AudiobookScreen(
