@@ -13,4 +13,13 @@ class BookCueTextTest {
         book.addChapter("<p>そう。</p><p>そう？</p>")
         book.result() shouldBe mapOf(0 to "始まる。", 1 to "今日は晴れ。", 2 to "終わる！", 3 to "「はい」", 4 to "『続く』")
     }
+
+    @Test
+    fun `partial words and unrelated paragraphs do not replace subtitles`() {
+        val lines = listOf("he", "When we left", "going east", "when we came")
+            .mapIndexed { i, text -> SrtLine(i, i * 1000L, (i + 1) * 1000L, text) }
+        val book = BookCueText(lines)
+        book.addChapter("<p>the!</p><p>When we left.</p><p>Chapter 19</p><p>when we came.</p>")
+        book.result() shouldBe mapOf(1 to "When we left.", 3 to "when we came.")
+    }
 }
