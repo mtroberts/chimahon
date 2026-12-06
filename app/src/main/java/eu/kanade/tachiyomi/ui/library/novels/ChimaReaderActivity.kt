@@ -383,11 +383,13 @@ class ChimaReaderActivity : NovelReaderActivity() {
         w: Float,
         h: Float,
         audio: chimahon.anki.LazyAnkiSentenceAudioProvider?,
+        sentenceOffset: Int = sentence.indexOf(word).coerceAtLeast(0),
     ) {
         startLookup(
             word, sentence, x, y, w, h, isVerticalWriting,
             screenshot = null,
             resolveAnchorFromWebView = true,
+            sentenceOffset = sentenceOffset,
             audio = audio,
         )
     }
@@ -397,7 +399,7 @@ class ChimaReaderActivity : NovelReaderActivity() {
     override fun onAudiobookLookupRequested(lookup: AudiobookLookup) {
         with(lookup) {
             if (fromEpub) {
-                lookupEpubWord(word, sentence, x, y, width, height, audio)
+                lookupEpubWord(word, sentence, x, y, width, height, audio, sentenceOffset)
                 return
             }
             startLookup(

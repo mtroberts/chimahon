@@ -375,11 +375,13 @@ fun ReaderScreen(
                         onDismissPopupRequested = onDismissPopupRequested,
                         onTextSelected = { word, sentence, x, y, w, h ->
                             val controller = bookAudio
-                            val cue = controller?.selectSentence(sentence)
+                            // The WebView returns the suffix from the tapped character to the sentence break.
+                            val offset = if (controller != null) sentence.lastIndexOf(word) else -1
+                            val cue = controller?.selectSentence(sentence, offset)
                             if (controller != null && cue != null) {
                                 onAudiobookLookupRequested(
                                     AudiobookLookup(
-                                        word, sentence, sentence.indexOf(word).coerceAtLeast(0),
+                                        word, sentence, offset,
                                         x, y, w, h, controller.sentenceAudioProvider(cue), fromEpub = true,
                                     ),
                                 )

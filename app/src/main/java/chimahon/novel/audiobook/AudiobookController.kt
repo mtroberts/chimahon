@@ -1,15 +1,21 @@
 package chimahon.novel.audiobook
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import chimahon.anki.AnkiSentenceAudioFailure
 import chimahon.anki.AnkiSentenceAudioPreparation
 import chimahon.anki.AnkiSentenceAudioSource
@@ -67,18 +73,34 @@ class AudiobookController(
     private var pollJob: Job? = null
     private var watchdogJob: Job? = null
     private var currentEndMs = 0L
-    private var pendingPlay = false
-    private var seeking = false
+    private var pendingStartMs: Long? = null
+    private var seekingToMs: Long? = null
+    private var resumeOnPlay = false
     private var appliedSpeed = 1f
+
+    private val audioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .build()
+    }
+    private val audioManager by lazy { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    private var focusRequest: AudioFocusRequest? = null
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pauseNarration()
+        }
+    }
 
     var draft by mutableStateOf<AudiobookState?>(null)
         private set
 
+    private val restoreJob: Job
     private var restored = false
 
     init {
         loading = true
-        scope.launch {
+        restoreJob = scope.launch {
             state = AudiobookStore.load(context, bookKey)
             restored = true
             activeIndex = state.lineIndex.coerceAtLeast(0)
@@ -150,16 +172,10 @@ class AudiobookController(
                 }
                 val mp = createPlayer(audio)
                 releasePlayer()
-                mp.setOnCompletionListener {
-                    isPlaying = false
-                    pollJob?.cancel()
-                }
-                mp.setOnErrorListener { _, what, extra ->
-                    ready = false
-                    draft = state
-                    error = "Audio error ($what/$extra)"
-                    isPlaying = false
-                    pollJob?.cancel()
+                mp.setOnSeekCompleteListener { finishSeek(it) }
+                mp.setOnCompletionListener { if (it === player) pause() }
+                mp.setOnErrorListener { failed, what, extra ->
+                    if (failed === player) playbackFailed("Audio error ($what/$extra)")
                     true
                 }
                 player = mp
@@ -194,12 +210,7 @@ class AudiobookController(
         val mp = MediaPlayer()
         cont.invokeOnCancellation { runCatching { mp.release() } }
         try {
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build(),
-            )
+            mp.setAudioAttributes(audioAttributes)
             mp.setDataSource(context, uri)
             mp.setOnPreparedListener { if (cont.isActive) cont.resume(mp) }
             mp.setOnErrorListener { _, what, extra ->
@@ -218,41 +229,84 @@ class AudiobookController(
 
     // ---------------------------------------------------------------- playback
 
-    /** Seek to the start of [index], play until its end, then pause. */
-    fun playLine(index: Int) {
-        val mp = player
-        val line = lines.getOrNull(index)
-        if (mp == null || line == null) {
-            return
+    private fun requestAudioFocus(): Boolean {
+        if (focusRequest != null) return true
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(audioAttributes)
+            .setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener { change ->
+                if (change < 0) pauseNarration()
+            }
+            .build()
+        if (audioManager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            Toast.makeText(context, "Audiobook playback is unavailable right now.", Toast.LENGTH_SHORT).show()
+            return false
         }
-        pause()
+        focusRequest = request
+        ContextCompat.registerReceiver(
+            context,
+            noisyReceiver,
+            IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        return true
+    }
+
+    private fun abandonAudioFocus() {
+        val request = focusRequest ?: return
+        focusRequest = null
+        context.unregisterReceiver(noisyReceiver)
+        audioManager.abandonAudioFocusRequest(request)
+    }
+
+    private fun playLine(index: Int) {
+        val mp = player ?: return
+        val line = lines.getOrNull(index) ?: return
+        pausePlayer()
+        if (!requestAudioFocus()) return
         currentEndMs = line.endMs + TAIL_MS
-        pendingPlay = true
-        seeking = true
-        mp.setOnSeekCompleteListener {
-            seeking = false
-            watchdogJob?.cancel()
-            if (pendingPlay) startPlayer(mp)
+        pendingStartMs = line.startMs
+        isPlaying = true
+        if (seekingToMs == null) seekAndPlay(mp, line.startMs)
+    }
+
+    // MediaPlayer does not identify the seek in its callback. Wait for the outstanding
+    // seek before issuing the latest tap, so an older callback cannot start the wrong cue.
+    private fun seekAndPlay(mp: MediaPlayer, startMs: Long) {
+        try {
+            if (mp.currentPosition.toLong() == startMs) {
+                startPlayer(mp)
+                return
+            }
+            seekingToMs = startMs
+            mp.seekTo(startMs, MediaPlayer.SEEK_CLOSEST)
+            watchdogJob = scope.launch {
+                delay(SEEK_TIMEOUT_MS)
+                playbackFailed("Timed out seeking in the audiobook. Reopen the audio to retry.")
+            }
+        } catch (e: IllegalStateException) {
+            playbackFailed("Could not seek in the audiobook (${e.message})")
         }
-        // Long files can take a while to seek, and some devices never report completion
-        // when the target equals the current position: start anyway after a wait.
+    }
+
+    private fun finishSeek(mp: MediaPlayer) {
+        if (mp !== player) return
+        val completed = seekingToMs ?: return
+        seekingToMs = null
         watchdogJob?.cancel()
-        watchdogJob = scope.launch {
-            delay(SEEK_TIMEOUT_MS)
-            if (pendingPlay && seeking) {
-                seeking = false
-                startPlayer(mp)
-            }
-        }
-        runCatching { mp.seekTo(line.startMs, MediaPlayer.SEEK_CLOSEST) }
-            .onFailure {
-                seeking = false
-                startPlayer(mp)
-            }
+        val requested = pendingStartMs ?: return
+        if (requested == completed) startPlayer(mp) else seekAndPlay(mp, requested)
+    }
+
+    private fun playbackFailed(message: String) {
+        releasePlayer()
+        ready = false
+        if (draft == null) draft = state
+        error = message
     }
 
     private fun startPlayer(mp: MediaPlayer) {
-        pendingPlay = false
+        pendingStartMs = null
         runCatching {
             // Changing the speed on a prepared MediaPlayer also starts it, so it is only
             // touched when the speed really changed; start() below is then harmless.
@@ -264,8 +318,7 @@ class AudiobookController(
             isPlaying = true
             startPolling(mp)
         }.onFailure {
-            isPlaying = false
-            error = "Playback failed (${it.message ?: it.javaClass.simpleName})"
+            playbackFailed("Playback failed (${it.message ?: it.javaClass.simpleName})")
         }
     }
 
@@ -273,32 +326,46 @@ class AudiobookController(
         pollJob?.cancel()
         pollJob = scope.launch {
             while (isActive) {
-                if (!seeking) {
-                    val position = runCatching { mp.currentPosition }.getOrDefault(Int.MAX_VALUE)
-                    if (mode == PlayMode.CONTINUOUS) {
-                        var next = activeIndex
-                        while (next < lines.lastIndex && lines[next + 1].startMs <= position) next++
-                        if (next != activeIndex) {
-                            activeIndex = next
-                            persist()
-                        }
-                    } else if (position >= currentEndMs) {
-                        pause()
-                        break
+                val position = try {
+                    mp.currentPosition
+                } catch (e: IllegalStateException) {
+                    playbackFailed("Could not read the audiobook position (${e.message})")
+                    break
+                }
+                if (mode == PlayMode.CONTINUOUS) {
+                    var next = activeIndex
+                    while (next < lines.lastIndex && lines[next + 1].startMs <= position) next++
+                    if (next != activeIndex) {
+                        activeIndex = next
+                        persist()
                     }
+                } else if (position >= currentEndMs) {
+                    pause()
+                    break
                 }
                 delay(if (mode == PlayMode.CONTINUOUS) 80L else POLL_MS)
             }
         }
     }
 
-    fun pause() {
-        pendingPlay = false
-        seeking = false
-        watchdogJob?.cancel()
+    private fun pausePlayer() {
+        pendingStartMs = null
+        resumeOnPlay = false
         pollJob?.cancel()
         runCatching { if (player?.isPlaying == true) player?.pause() }
         isPlaying = false
+    }
+
+    fun pause() {
+        pausePlayer()
+        abandonAudioFocus()
+    }
+
+    private fun pauseNarration() {
+        if (!isPlaying) return
+        val canResume = mode == PlayMode.CONTINUOUS && pendingStartMs == null
+        pause()
+        resumeOnPlay = canResume
     }
 
     /** Previous/next buttons: move the dial by [delta] lines, obeying the play mode. */
@@ -307,22 +374,24 @@ class AudiobookController(
         if (target != activeIndex) jumpTo(target, forcePlay = false)
     }
 
-    /** Play/pause button: replays the active line from its start. */
     fun togglePlay() {
-        if (isPlaying) pause() else playLine(activeIndex)
+        val mp = player ?: return
+        if (isPlaying) {
+            pauseNarration()
+        } else if (resumeOnPlay) {
+            if (!requestAudioFocus()) return
+            resumeOnPlay = false
+            startPlayer(mp)
+        } else {
+            playLine(activeIndex)
+        }
     }
 
     // ---------------------------------------------------------------- dial events
 
     /** The dial stopped on [index]. Plays it if the mode says so and it is a new line. */
     fun onSettled(index: Int) {
-        if (index !in lines.indices) return
-        val changed = index != activeIndex
-        if (!changed) return
-        activeIndex = index
-        persist()
-        pause()
-        if (shouldAutoPlay(lines[index])) playLine(index)
+        if (index != activeIndex) jumpTo(index, forcePlay = false)
     }
 
     /** Explicit jump (tap on a line, previous/next). [forcePlay] ignores the mode. */
@@ -330,8 +399,7 @@ class AudiobookController(
         if (index !in lines.indices) return
         activeIndex = index
         persist()
-        pause()
-        if (forcePlay || shouldAutoPlay(lines[index])) playLine(index)
+        if (forcePlay || shouldAutoPlay(lines[index])) playLine(index) else pause()
     }
 
     private fun shouldAutoPlay(line: SrtLine): Boolean = when (mode) {
@@ -340,14 +408,9 @@ class AudiobookController(
         PlayMode.MANUAL -> false
     }
 
-    fun selectSentence(sentence: String): SrtLine? {
+    fun selectSentence(sentence: String, offset: Int): SrtLine? {
         pause()
-        val text = sentence.audiobookMatchText()
-        if (text.isEmpty()) return null
-        val cue = lines.asSequence().filter {
-            val candidate = it.text.audiobookMatchText()
-            candidate.isNotEmpty() && (candidate.contains(text) || text.contains(candidate))
-        }.minByOrNull { kotlin.math.abs(it.index - activeIndex) } ?: return null
+        val cue = lines.cueAt(sentence, offset, activeIndex) ?: return null
         activeIndex = cue.index
         persist()
         return cue
@@ -367,7 +430,7 @@ class AudiobookController(
         val next = SPEEDS[(index + 1) % SPEEDS.size]
         state = state.copy(speed = next)
         persist()
-        if (isPlaying) {
+        if (isPlaying && pendingStartMs == null) {
             runCatching {
                 player?.let {
                     it.playbackParams = it.playbackParams.setSpeed(next)
@@ -452,8 +515,12 @@ class AudiobookController(
     }
 
     private fun releasePlayer() {
+        abandonAudioFocus()
         pollJob?.cancel()
         watchdogJob?.cancel()
+        seekingToMs = null
+        pendingStartMs = null
+        resumeOnPlay = false
         runCatching { player?.release() }
         player = null
         isPlaying = false
@@ -461,6 +528,7 @@ class AudiobookController(
 
     /** Call when the dial is closed. Saves position and frees the player. */
     fun release() {
+        restoreJob.cancel()
         loadJob?.cancel()
         pause()
         if (restored) persist()
@@ -471,7 +539,7 @@ class AudiobookController(
         private const val TAIL_MS = 120L
         private const val CLIP_PAD_MS = 100L
         private const val POLL_MS = 20L
-        private const val SEEK_TIMEOUT_MS = 2000L
+        private const val SEEK_TIMEOUT_MS = 30_000L
         val SPEEDS = listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f)
     }
 }
