@@ -14,7 +14,7 @@ import java.io.File
 
 class AudiobookFilesTest {
     @Test
-    fun `cancelling a replacement preserves both files and the saved cue on reopen`(@TempDir dir: File) = runBlocking {
+    fun `cancelling a replacement preserves both files and the saved cue on reopen`(@TempDir dir: File): Unit = runBlocking {
         val context = mockk<Context>(relaxed = true)
         every { context.applicationContext } returns context
         every { context.filesDir } returns dir
