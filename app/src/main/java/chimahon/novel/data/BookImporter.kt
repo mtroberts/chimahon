@@ -204,7 +204,7 @@ object BookImporter {
         val files = checkNotNull(directory.listFiles())
         if (directory.uri.scheme == "content") directory.verifyListing(context, files.map { checkNotNull(it.name) })
         val previous = LocalNovelFiles.sourceEpub(files.asList())
-        val target = if (files.any { it.name == name }) "$id-${java.util.UUID.randomUUID()}.epub" else name
+        val target = if (files.any { it.name == name }) "${java.util.UUID.randomUUID()}.epub" else name
 
         // Tree providers can omit file sizes and rename support. During the copy, readers keep using
         // the old edition. The one-byte marker survives process death and unknown file sizes.

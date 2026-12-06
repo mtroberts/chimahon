@@ -10,6 +10,7 @@ import tachiyomi.domain.storage.service.StorageManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import java.util.UUID
 
 /**
  * Public local-novels folder (`<base>/localnovel/`, manga `<base>/local/`
@@ -63,13 +64,14 @@ object LocalNovelFiles {
         return sourceEpub(bookUni.listFiles().orEmpty().asList())
     }
 
-    internal fun importMarker(name: String) = ".chimahon-import-$name.part"
+    internal fun importMarker(name: String) = ".chimahon-import-${UUID.nameUUIDFromBytes(name.encodeToByteArray())}.part"
 
     internal fun sourceEpub(files: List<UniFile>): UniFile? {
         val markers = files.filter { it.name?.startsWith(".chimahon-import-") == true }.associateBy { it.name }
         return files.asSequence()
             .filter { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true }
             .filter { file ->
+                if (markers.isEmpty()) return@filter true
                 val marker = markers[importMarker(file.name.orEmpty())]
                 marker == null || marker.openInputStream().use { it.read() == 1 }
             }
