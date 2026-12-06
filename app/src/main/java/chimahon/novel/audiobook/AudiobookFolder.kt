@@ -6,14 +6,12 @@ import chimahon.novel.source.LocalNovelFiles
 import chimahon.novel.source.audioExtensions
 import chimahon.novel.source.recoverOverwrites
 import com.hippo.unifile.UniFile
-import java.io.DataInputStream
-import java.io.EOFException
 import java.io.File
-import java.io.InputStream
 
 internal fun audiobookFolder(context: Context, key: String): UniFile? {
     if (key.isBlank() || key in setOf(".", "..") || File(key).name != key) return null
-    val folder = LocalNovelFiles.publicRootUni(context)?.findFile(key)?.takeIf { it.isDirectory }
+    val publicRoot = if (BookStorage.isSourceBook(key)) null else LocalNovelFiles.publicRootUni(context)
+    val folder = publicRoot?.findFile(key)?.takeIf { it.isDirectory }
         ?: File(BookStorage.getBooksDirectory(context), key).takeIf { it.isDirectory }?.let(UniFile::fromFile)
     folder?.recoverOverwrites(context)
     return folder
@@ -24,6 +22,7 @@ internal fun matchAudiobookFiles(
     previousAudio: String? = null,
     previousSrt: String? = null,
     bookName: String? = null,
+    folderName: String? = null,
 ): Pair<String, String>? {
     fun String.stem() = substringBeforeLast('.').lowercase()
     val sorted = names.sortedWith(compareBy<String> { it.lowercase() }.thenBy { it })
@@ -35,7 +34,7 @@ internal fun matchAudiobookFiles(
     val lastSrt = previousSrt?.takeIf { it in subtitles }
     val bookStem = bookName?.stem()
     fun List<String>.preferred(stem: String?) = firstOrNull { it.stem() == stem }
-        ?: firstOrNull { it.stem() == bookStem } ?: first()
+        ?: firstOrNull { it.stem() == bookStem } ?: firstOrNull { it.stem() == folderName?.lowercase() } ?: first()
     if (lastAudio != null) return lastAudio to (lastSrt ?: subtitles.preferred(lastAudio.stem()))
     if (lastSrt != null) return audio.preferred(lastSrt.stem()) to lastSrt
 
@@ -64,25 +63,7 @@ internal fun UniFile.discover(
     }
     val lastAudio = previous(state.audioUri, state.audioName, survivingAudio)
     val lastSrt = previous(state.srtUri, state.srtName, survivingSrt)
-    val epub = files.filter { it.name?.endsWith(".epub", true) == true }.sortedBy { it.name }.maxByOrNull { it.length() }?.name
-    val (audio, srt) = matchAudiobookFiles(uris.keys, lastAudio, lastSrt, epub) ?: return null
+    val epub = LocalNovelFiles.sourceEpub(files)?.name
+    val (audio, srt) = matchAudiobookFiles(uris.keys, lastAudio, lastSrt, epub, name) ?: return null
     return state.copy(audioUri = uris.getValue(audio), audioName = audio, srtUri = uris.getValue(srt), srtName = srt)
-}
-
-/** Compares across provider-specific read sizes without loading a whole recording into memory. */
-internal fun sameAudiobookContent(first: InputStream, second: InputStream, checkActive: () -> Unit = {}): Boolean {
-    val other = DataInputStream(second)
-    val left = ByteArray(64 * 1024)
-    val right = ByteArray(left.size)
-    while (true) {
-        checkActive()
-        val count = first.read(left)
-        if (count < 0) return other.read() == -1
-        try {
-            other.readFully(right, 0, count)
-        } catch (_: EOFException) {
-            return false
-        }
-        for (i in 0 until count) if (left[i] != right[i]) return false
-    }
 }

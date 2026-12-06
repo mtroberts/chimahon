@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import chimahon.novel.data.BookStorage
+import chimahon.novel.data.sameContent
 import chimahon.novel.source.isAudiobookFile
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.currentCoroutineContext
@@ -117,7 +118,7 @@ internal suspend fun UniFile.copySelection(
         val job = currentCoroutineContext()
         if (existing != null) {
             val same = context.contentResolver.openInputStream(uri)?.use { source ->
-                existing.openInputStream().use { local -> sameAudiobookContent(source, local) { job.ensureActive() } }
+                existing.openInputStream().use { local -> sameContent(source, local) { job.ensureActive() } }
             }
             if (same == true) return existing
         }

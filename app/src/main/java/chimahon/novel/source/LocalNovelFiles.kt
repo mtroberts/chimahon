@@ -60,9 +60,20 @@ object LocalNovelFiles {
         if (stableId.isBlank()) return null
         val bookUni = publicRootUni(context)?.findFile(stableId)
             ?.takeIf { it.isDirectory } ?: return null
-        return bookUni.listFiles()
-            ?.filter { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true }
-            ?.maxByOrNull { it.length() }
+        return sourceEpub(bookUni.listFiles().orEmpty().asList())
+    }
+
+    internal fun importMarker(name: String) = ".chimahon-import-$name.part"
+
+    internal fun sourceEpub(files: List<UniFile>): UniFile? {
+        val markers = files.filter { it.name?.startsWith(".chimahon-import-") == true }.associateBy { it.name }
+        return files.asSequence()
+            .filter { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true }
+            .filter { file ->
+                val marker = markers[importMarker(file.name.orEmpty())]
+                marker == null || marker.openInputStream().use { it.read() == 1 }
+            }
+            .maxByOrNull { it.length() }
     }
 
     /** A public book folder exists (any scheme) — light check, never extracts. */
@@ -74,9 +85,7 @@ object LocalNovelFiles {
     /** A public book folder holding a top-level `.epub` — light check, never extracts. */
     fun hasPublicBookEpub(context: Context, stableId: String): Boolean {
         if (stableId.isBlank()) return false
-        val bookUni = publicRootUni(context)?.findFile(stableId)?.takeIf { it.isDirectory } ?: return false
-        return runCatching { bookUni.listFiles() }.getOrNull()
-            ?.any { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true } == true
+        return runCatching { findSourceEpub(context, stableId) != null }.getOrDefault(false)
     }
 
     /**
@@ -86,8 +95,11 @@ object LocalNovelFiles {
         var pruned = false
         for ((name, file) in dir.recoverOverwrites(context)) {
             val keepEpub = if (retainedEpub == null) name.endsWith(".epub", true) else name == retainedEpub
-            if (keepEpub || isAudiobookFile(name)) continue
-            if (runCatching { file.delete() }.getOrDefault(false)) pruned = true
+            if (keepEpub || isAudiobookFile(name) || name.startsWith(".chimahon-import-")) continue
+            if (runCatching { file.delete() }.getOrDefault(false)) {
+                pruned = true
+                if (name.endsWith(".epub", true)) dir.findFile(importMarker(name))?.delete()
+            }
         }
         return pruned
     }
@@ -102,8 +114,14 @@ object LocalNovelFiles {
     fun ensureReadableDir(context: Context, stableId: String): File? {
         if (stableId.isBlank()) return null
         val direct = BookStorage.getBookDirectory(context, stableId)
-        if (BookStorage.hasImportedBookContent(direct)) return direct
-        return ensureExtracted(context, stableId)
+        val readable = direct.takeIf(BookStorage::hasImportedBookContent)
+        if (BookStorage.isSourceBook(stableId)) return readable
+        // Earlier consolidation could leave the entire legacy extraction to protect a recording.
+        // When the public edition exists, use it even on installations that already migrated.
+        val legacyWithMedia = readable != null && direct.parentFile == BookStorage.getBooksDirectory(context) &&
+            direct.listFiles()?.any { it.isFile && isAudiobookFile(it.name) } == true
+        if (readable != null && direct != extractedCacheDir(context, stableId) && !legacyWithMedia) return readable
+        return ensureExtracted(context, stableId) ?: readable
     }
 
     /**
@@ -149,9 +167,7 @@ object LocalNovelFiles {
         return runCatching { uniRoot.listFiles() }.getOrNull()
             ?.filter { it.isDirectory }
             ?.filter { dir ->
-                runCatching { dir.listFiles() }.getOrNull()?.any { f ->
-                    f.isFile && f.name?.endsWith(".epub", ignoreCase = true) == true
-                } == true
+                runCatching { sourceEpub(dir.listFiles().orEmpty().asList()) != null }.getOrDefault(false)
             }
             ?.mapNotNull { it.name }
             .orEmpty()

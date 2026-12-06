@@ -1,5 +1,7 @@
 package chimahon.novel.audiobook
 
+import chimahon.novel.data.readLimited
+
 /** One subtitle line: text plus its time span in the audiobook, in milliseconds. */
 data class SrtLine(
     val index: Int,
@@ -48,16 +50,8 @@ internal fun List<SrtLine>.cueAt(sentence: String, offset: Int, activeIndex: Int
 object SrtParser {
     internal const val MAX_BYTES = 4 * 1024 * 1024
 
-    internal fun readText(input: java.io.InputStream): String {
-        val output = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            require(count <= MAX_BYTES - output.size()) { "Subtitle file exceeds 4 MiB" }
-            output.write(buffer, 0, count)
-        }
-        val bytes = output.toByteArray()
+    internal suspend fun readText(input: java.io.InputStream): String {
+        val bytes = input.readLimited(MAX_BYTES, "Subtitle file exceeds 4 MiB")
         return when {
             bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() ->
                 String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)

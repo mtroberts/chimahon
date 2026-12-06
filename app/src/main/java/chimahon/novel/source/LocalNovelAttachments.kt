@@ -2,7 +2,10 @@ package chimahon.novel.source
 
 import android.content.Context
 import android.provider.DocumentsContract
+import chimahon.novel.data.sameContent
 import com.hippo.unifile.UniFile
+import java.io.File
+import java.util.zip.ZipFile
 
 internal val audioExtensions = setOf("audio", "mp3", "m4b", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "mp4", "webm", "amr", "3gp")
 
@@ -20,7 +23,7 @@ private val commitName = Regex("""\.chimahon-audio-($TRANSACTION_ID)\.commit""")
 
 // UniFile tolerates provider query errors by returning partial lists. An overwrite decision
 // needs the complete list, including the commit marker and every backup.
-private fun UniFile.verifyListing(context: Context, names: List<String>) {
+internal fun UniFile.verifyListing(context: Context, names: List<String>) {
     val children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getDocumentId(uri))
     val cursor = checkNotNull(context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null))
     cursor.use {
@@ -66,4 +69,28 @@ internal fun UniFile.recoverOverwrites(context: Context? = null): List<Pair<Stri
         it.isFile && abandonedCopyName.matches(it.name.orEmpty()) && it.lastModified() in 1 until cutoff
     }.forEach { runCatching { it.delete() } }
     return named.filterNot { (name, _) -> backupName.matches(name) || commitName.matches(name) || abandonedCopyName.matches(name) }
+}
+
+// Legacy private books mix extracted EPUB resources with loose user attachments.
+internal fun File.userAttachments(): List<File> {
+    if (!exists()) return emptyList()
+    val files = checkNotNull(listFiles())
+    val media = files.filter { it.isFile && isAudiobookFile(it.name) }
+    if (media.isEmpty()) return media
+    val archive = files.firstOrNull { it.name == "$name.epub" }
+        ?: files.singleOrNull { it.isFile && it.extension.equals("epub", true) }
+        ?: return media
+    val zip = try {
+        ZipFile(archive)
+    } catch (_: java.io.IOException) {
+        return media
+    }
+    return zip.use {
+        media.filterNot { file ->
+            val entry = zip.getEntry(file.name) ?: return@filterNot false
+            entry.size == file.length() && zip.getInputStream(entry).use { original ->
+                file.inputStream().use { sameContent(it, original) }
+            }
+        }
+    }
 }

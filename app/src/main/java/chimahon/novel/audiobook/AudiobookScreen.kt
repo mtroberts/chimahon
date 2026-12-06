@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -35,7 +34,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
@@ -69,7 +67,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -86,6 +86,9 @@ import eu.kanade.presentation.components.glyphAt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.LabeledCheckbox
+import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import java.io.File
 import kotlin.math.abs
@@ -159,15 +162,12 @@ fun AudiobookScreen(
                     Text("Select the files to replace. For unchecked files, different versions are kept under separate names.")
                     controller.conflicts.forEach { file ->
                         val checked = file in overwrite
-                        Row(
-                            modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
-                                overwrite = if (it) overwrite + file else overwrite - file
-                            }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = checked, onCheckedChange = null)
-                            Text("${if (file.subtitle) "SRT" else "Audio"}: ${file.name}", modifier = Modifier.padding(start = 8.dp))
-                        }
+                        LabeledCheckbox(
+                            label = "${if (file.subtitle) "SRT" else "Audio"}: ${file.name}",
+                            checked = checked,
+                            onCheckedChange = { overwrite = if (it) overwrite + file else overwrite - file },
+                            modifier = Modifier.semantics { toggleableState = ToggleableState(checked) },
+                        )
                     }
                 }
             },
@@ -176,7 +176,7 @@ fun AudiobookScreen(
                     Text(if (overwrite.isEmpty()) "Keep existing files" else "Overwrite selected")
                 }
             },
-            dismissButton = { TextButton(onClick = controller::dismissOverwrite) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = controller::dismissOverwrite) { Text(stringResource(MR.strings.action_cancel)) } },
         )
     }
     val fontName = settings.selectedFont
@@ -325,7 +325,7 @@ private fun SetupPane(controller: AudiobookController, modifier: Modifier = Modi
             onClick = controller::applyFiles,
         ) { Text("Open audiobook") }
         if (controller.ready) {
-            OutlinedButton(onClick = controller::cancelChanges) { Text("Cancel") }
+            OutlinedButton(onClick = controller::cancelChanges) { Text(stringResource(MR.strings.action_cancel)) }
         }
     }
 }
@@ -650,7 +650,7 @@ private fun Controls(controller: AudiobookController) {
                     Icon(
                         modifier = Modifier.size(42.dp),
                         imageVector = if (controller.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (controller.isPlaying) "Pause" else "Play cue",
+                        contentDescription = if (controller.isPlaying) stringResource(MR.strings.action_pause) else "Play cue",
                     )
                 }
                 IconButton(

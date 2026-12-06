@@ -28,8 +28,10 @@ object BookStorage {
         return EpubParser.parse(directory)
     }
 
+    internal fun isSourceBook(bookId: String) = bookId.startsWith("src_")
+
     fun getBookDirectory(context: android.content.Context, bookId: String): File {
-        if (bookId.startsWith("src_")) return File(getBooksDirectory(context), bookId)
+        if (isSourceBook(bookId)) return File(getBooksDirectory(context), bookId)
         localBooksRoot?.let { root ->
             val pub = File(root, bookId)
             if (pub.isDirectory) return pub

@@ -5,11 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
-import chimahon.novel.audiobook.sameAudiobookContent
 import chimahon.novel.data.epub.EpubParser
 import chimahon.novel.source.LocalNovelFiles
-import chimahon.novel.source.isAudiobookFile
 import chimahon.novel.source.recoverOverwrites
+import chimahon.novel.source.userAttachments
+import chimahon.novel.source.verifyListing
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
@@ -94,7 +94,7 @@ object BookImporter {
             }
 
             // UniFile-first: one copy path for file and tree schemes alike.
-            // Public holds ONLY the .epub (extraction always lives in the
+            // Public holds the EPUB and optional attachments (extraction lives in the
             // private cache); cover stays null here and resolves from the
             // EPUB at read time.
             if (targetRootUni != null) {
@@ -103,8 +103,8 @@ object BookImporter {
                 ) ?: return@withContext ImportResult(error = "Could not create book folder")
                 val dirName = uniDir.name ?: title
                 LocalNovelFiles.mutationLock.withLock {
-                    replacePublicEpub(context, uniDir, dirName, workFile)
-                    LocalNovelFiles.pruneExtractedFiles(uniDir, "$dirName.epub", context)
+                    val name = replacePublicEpub(context, uniDir, dirName, workFile)
+                    LocalNovelFiles.pruneExtractedFiles(uniDir, name, context)
                 }
                 return@withContext ImportResult(
                     metadata = BookMetadata(
@@ -199,35 +199,38 @@ object BookImporter {
         ))
     }
 
-    private fun replacePublicEpub(context: Context, directory: com.hippo.unifile.UniFile, id: String, epub: File) {
-        val transaction = java.util.UUID.randomUUID()
+    internal fun replacePublicEpub(context: Context, directory: UniFile, id: String, epub: File): String {
         val name = "$id.epub"
-        val staged = directory.createFile("$transaction.part") ?: error("Could not stage book")
-        val previous = directory.findFile(name)
-        var backedUp = false
-        var committed = false
+        val files = checkNotNull(directory.listFiles())
+        if (directory.uri.scheme == "content") directory.verifyListing(context, files.map { checkNotNull(it.name) })
+        val previous = LocalNovelFiles.sourceEpub(files.asList())
+        val target = if (files.any { it.name == name }) "$id-${java.util.UUID.randomUUID()}.epub" else name
+
+        // Tree providers can omit file sizes and rename support. During the copy, readers keep using
+        // the old edition. The one-byte marker survives process death and unknown file sizes.
+        val markerName = LocalNovelFiles.importMarker(target)
+        val marker = directory.createFile(markerName) ?: error("Could not stage EPUB")
+        check(marker.name == markerName) { "Unexpected staging filename" }
+        marker.openOutputStream().use { it.write(0) }
+        val next = directory.createFile(target) ?: error("Could not create EPUB")
         try {
-            epub.inputStream().use { input ->
-                staged.openOutputStream()?.use { output -> input.copyTo(output) }
-                    ?: error("Could not write EPUB")
+            check(next.name == target) { "Unexpected EPUB filename" }
+            epub.writeVerifiedTo(next)
+            marker.openOutputStream().use { it.write(1) }
+            if (previous != null && !previous.delete()) {
+                marker.openOutputStream().use { it.write(0) }
+                error("Could not replace previous EPUB")
             }
-            check(staged.length() == epub.length()) { "Incomplete EPUB copy" }
-            if (previous != null) {
-                check(previous.renameTo("$transaction.backup")) { "Could not preserve previous EPUB" }
-                backedUp = true
-            }
-            check(staged.renameTo(name)) { "Could not finish EPUB import" }
-            committed = true
-            if (backedUp) previous?.delete()
-            // Source timestamps can have low resolution; force a fresh extraction after replacement.
-            File(chimahon.novel.source.LocalNovelFiles.extractedCacheDir(context, id), ".staged").delete()
         } catch (error: Throwable) {
-            if (!committed && backedUp) previous?.renameTo(name)
+            if (next.delete()) marker.delete()
             throw error
-        } finally {
-            // After rename, the UniFile points to the final EPUB; delete only a remaining staging file.
-            directory.findFile("$transaction.part")?.delete()
         }
+        marker.delete()
+        val restoreName = target != name && directory.findFile(name) == null &&
+            directory.findFile(LocalNovelFiles.importMarker(name)) == null
+        val savedName = if (restoreName && next.renameTo(name)) name else target
+        File(LocalNovelFiles.extractedCacheDir(context, id), ".staged").delete()
+        return savedName
     }
 
     internal fun replaceLocalBook(destination: File, extracted: File, epub: File) {
@@ -241,11 +244,11 @@ object BookImporter {
         try {
             if (!extracted.renameTo(staged)) extracted.copyRecursively(staged, overwrite = false)
             if (destination.isDirectory) checkNotNull(UniFile.fromFile(destination)).recoverOverwrites()
-            destination.listFiles()?.filter { it.isFile && isAudiobookFile(it.name) }?.forEach {
+            destination.userAttachments().forEach {
                 val target = File(staged, it.name)
                 if (target.exists()) {
                     val identical = it.length() == target.length() && it.inputStream().use { existing ->
-                        target.inputStream().use { incoming -> sameAudiobookContent(existing, incoming) }
+                        target.inputStream().use { incoming -> sameContent(existing, incoming) }
                     }
                     check(identical) {
                         "EPUB content conflicts with the existing audiobook file ${it.name}"

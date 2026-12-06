@@ -1,6 +1,11 @@
 package chimahon.novel.audiobook
 
+import chimahon.novel.data.readLimited
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 class SrtParserTest {
@@ -38,6 +43,27 @@ class SrtParserTest {
     }
 
     @Test
+    fun `bounded reads accept the exact limit and stop between reads on cancellation`(): Unit = runBlocking {
+        byteArrayOf(1, 2).inputStream().readLimited(2, "oversize").toList() shouldBe listOf<Byte>(1, 2)
+        var reads = 0
+        val worker = launch {
+            val job = coroutineContext[Job]!!
+            val input = object : java.io.InputStream() {
+                override fun read() = error("Expected a buffered read")
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    reads++
+                    job.cancel()
+                    return 1
+                }
+            }
+            input.readLimited(10, "oversize")
+        }
+        worker.join()
+        reads shouldBe 1
+        worker.isCancelled shouldBe true
+    }
+
+    @Test
     fun `unknown size stream is rejected after reaching the subtitle limit`() {
         val stream = object : java.io.InputStream() {
             var bytesRead = 0
@@ -47,7 +73,7 @@ class SrtParserTest {
                 return length
             }
         }
-        org.junit.jupiter.api.assertThrows<IllegalArgumentException> { SrtParser.readText(stream) }
+        org.junit.jupiter.api.assertThrows<IllegalArgumentException> { runBlocking { SrtParser.readText(stream) } }
         (stream.bytesRead <= SrtParser.MAX_BYTES + DEFAULT_BUFFER_SIZE) shouldBe true
     }
 }

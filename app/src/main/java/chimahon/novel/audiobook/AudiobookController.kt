@@ -278,8 +278,8 @@ class AudiobookController(
         context.contentResolver.openInputStream(Uri.parse(value))?.use { true } == true
     }.getOrDefault(false)
 
-    private fun readText(uri: Uri): String {
-        return context.contentResolver.openInputStream(uri)?.use(SrtParser::readText)
+    private suspend fun readText(uri: Uri): String {
+        return context.contentResolver.openInputStream(uri)?.use { SrtParser.readText(it) }
             ?: error("Could not read subtitles")
     }
 

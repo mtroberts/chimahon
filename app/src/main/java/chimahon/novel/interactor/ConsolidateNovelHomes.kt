@@ -2,11 +2,12 @@ package chimahon.novel.interactor
 
 import android.app.Application
 import android.content.Context
+import chimahon.novel.data.BookImporter
 import chimahon.novel.data.BookStorage
 import chimahon.novel.source.LocalNovelFiles
 import chimahon.novel.source.NovelLocalSource
-import chimahon.novel.source.isAudiobookFile
 import chimahon.novel.source.recoverOverwrites
+import chimahon.novel.source.userAttachments
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
@@ -93,8 +94,8 @@ class ConsolidateNovelHomes(
             // Home, possibly untidy: prune an extracted tree down to the epub.
             LocalNovelFiles.pruneExtractedFiles(publicDir!!, context = app)
             repointRow(novel, folder, slot)
-            refreshCover(novel, slot)
             deletePrivateTree(folder)
+            refreshCover(novel, slot)
             return
         }
 
@@ -107,12 +108,10 @@ class ConsolidateNovelHomes(
             val targetUni = publicDir
                 ?: publicUni.createDirectory(slot)
                 ?: return logSkip(slot, "cannot create public slot")
-            if (!copyEpubToUni(bundledEpub, targetUni)) {
-                return logSkip(slot, "epub copy failed, source kept")
-            }
+            BookImporter.replacePublicEpub(app, targetUni, slot, bundledEpub)
             repointRow(novel, folder, slot)
-            refreshCover(novel, slot)
             deletePrivateTree(folder)
+            refreshCover(novel, slot)
             return
         }
 
@@ -133,21 +132,11 @@ class ConsolidateNovelHomes(
     }
 
     private fun uniDirHasEpub(dir: UniFile): Boolean =
-        runCatching { dir.listFiles() }.getOrNull()
-            ?.any { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true } == true
+        LocalNovelFiles.sourceEpub(checkNotNull(dir.listFiles()).asList()) != null
 
     private fun findBundledEpub(privateDir: File): File? =
         privateDir.listFiles()
             ?.firstOrNull { it.isFile && it.extension.equals("epub", ignoreCase = true) }
-
-    private fun copyEpubToUni(src: File, uniDir: UniFile): Boolean = runCatching {
-        val name = "${uniDir.name ?: src.nameWithoutExtension}.epub"
-        uniDir.findFile(name)?.delete()
-        val dest = uniDir.createFile(name) ?: return false
-        val out = dest.openOutputStream() ?: return false
-        src.inputStream().use { input -> out.use { output -> input.copyTo(output) } }
-        dest.length() == src.length() && dest.length() > 0
-    }.getOrDefault(false)
 
     private suspend fun repointRow(novel: Novel, folder: String?, slot: String) {
         val newUrl = NovelLocalSource.novelUrl(slot)
@@ -208,8 +197,11 @@ class ConsolidateNovelHomes(
         // Existing manual selections can still point into a legacy private folder.
         if (!priv.isDirectory) return
         checkNotNull(UniFile.fromFile(priv)).recoverOverwrites()
-        if (priv.listFiles()?.none { isAudiobookFile(it.name) } == true) {
-            runCatching { priv.deleteRecursively() }
+        val keep = priv.userAttachments().toSet()
+        if (keep.isEmpty()) {
+            check(priv.deleteRecursively()) { "Could not remove the old private book" }
+        } else {
+            checkNotNull(priv.listFiles()).filterNot { it in keep }.forEach { check(it.deleteRecursively()) }
         }
     }
 

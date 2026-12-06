@@ -1,6 +1,7 @@
 package chimahon.novel.audiobook
 
 import android.content.Context
+import androidx.core.util.AtomicFile
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -48,8 +49,7 @@ object AudiobookStore {
 
     suspend fun load(context: Context, bookKey: String): AudiobookState = withContext(writer) {
         val file = fileFor(context, bookKey)
-        if (!file.exists()) return@withContext AudiobookState()
-        runCatching { json.decodeFromString<AudiobookState>(file.readText()) }
+        runCatching { json.decodeFromString<AudiobookState>(AtomicFile(file).readFully().decodeToString()) }
             .getOrDefault(AudiobookState())
     }
 
@@ -65,12 +65,15 @@ object AudiobookStore {
 
     private fun write(context: Context, bookKey: String, state: AudiobookState) {
         runCatching {
-            val file = fileFor(context, bookKey)
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(json.encodeToString(state))
-            if (!tmp.renameTo(file)) {
-                file.writeText(tmp.readText())
-                tmp.delete()
+            val bytes = json.encodeToString(state).encodeToByteArray()
+            val file = AtomicFile(fileFor(context, bookKey))
+            val stream = file.startWrite()
+            try {
+                stream.write(bytes)
+                file.finishWrite(stream)
+            } catch (error: Throwable) {
+                file.failWrite(stream)
+                throw error
             }
         }
     }

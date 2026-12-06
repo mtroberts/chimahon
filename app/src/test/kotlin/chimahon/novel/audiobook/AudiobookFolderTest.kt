@@ -8,8 +8,22 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class AudiobookFolderTest {
+    @Test
+    fun `an incomplete public EPUB cannot shadow the previous edition`(@TempDir dir: File) {
+        val folder = checkNotNull(UniFile.fromFile(dir))
+        File(dir, "previous.epub").writeText("good")
+        val next = File(dir, "Novel.epub").apply { writeText("larger but incomplete") }
+        val marker = File(dir, LocalNovelFiles.importMarker(next.name))
+        marker.writeBytes(byteArrayOf(0))
+        LocalNovelFiles.sourceEpub(folder.listFiles()!!.asList())?.name shouldBe "previous.epub"
+        marker.writeBytes(byteArrayOf(1))
+        LocalNovelFiles.sourceEpub(folder.listFiles()!!.asList())?.name shouldBe next.name
+    }
+
     @Test
     fun `pruning recovers an interrupted overwrite before removing extracted files`(@TempDir dir: File) {
         val id = java.util.UUID.randomUUID()
@@ -59,6 +73,32 @@ class AudiobookFolderTest {
         matchAudiobookFiles(files, "A.m4b", "lost.srt", "Book.epub") shouldBe ("A.m4b" to "A.srt")
         matchAudiobookFiles(files, "lost.mp3", "lost.srt", "Book.epub") shouldBe ("Book.mp3" to "Book.srt")
         matchAudiobookFiles(listOf("book.epub", "A.srt")) shouldBe null
+    }
+
+    @Test
+    fun `publisher resources update while loose and edited recordings survive`(@TempDir root: File) {
+        val book = File(root, "Novel").apply { mkdir() }
+        val archive = File(book, "Novel.epub")
+        val clips = listOf("changed.mp3", "removed.mp3", "edited.mp3")
+        ZipOutputStream(archive.outputStream()).use { zip ->
+            for (name in clips) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write("original".toByteArray())
+                zip.closeEntry()
+                File(book, name).writeText("original")
+            }
+        }
+        File(book, "edited.mp3").writeText("personal edit")
+        File(book, "loose.srt").writeText("user subtitles")
+        val incoming = File(root, "incoming").apply { mkdir() }
+        File(incoming, "page.xhtml").writeText("<p>Updated</p>")
+        File(incoming, "changed.mp3").writeText("updated")
+        BookImporter.replaceLocalBook(book, incoming, File(root, "new.epub").apply { writeText("new book") })
+
+        File(book, "changed.mp3").readText() shouldBe "updated"
+        File(book, "removed.mp3").exists() shouldBe false
+        File(book, "edited.mp3").readText() shouldBe "personal edit"
+        File(book, "loose.srt").readText() shouldBe "user subtitles"
     }
 
     @Test
