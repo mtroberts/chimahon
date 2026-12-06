@@ -323,6 +323,9 @@ fun ReaderWebView(
                     is WebViewCommand.JumpToFragment -> {
                         v.jumpToFragment(command.fragment)
                     }
+                    is WebViewCommand.FollowCue -> {
+                        v.followCue(command)
+                    }
                     is WebViewCommand.ClearSelection -> {
                         v.evaluateJavascript("if(window.hoshiReader && window.hoshiReader.clearSelection) { window.hoshiReader.clearSelection(); }", null)
                     }
@@ -386,6 +389,14 @@ private class ReaderAndroidWebView(
     private var touchStartX = 0f
     private var touchStartY = 0f
     private var totalMovement = 0f
+
+    private var audiobookCue: WebViewCommand.FollowCue? = null
+
+    fun followCue(command: WebViewCommand.FollowCue) {
+        audiobookCue = command.takeIf { it.text != null }
+        val text = command.text?.let(::jsString) ?: "null"
+        evaluateJavascript("window.hoshiReader?.followCue?.($text, ${command.index})", null)
+    }
 
     var currentUrl: String? = null
     var pendingProgress: Double = 0.0
@@ -474,6 +485,7 @@ private class ReaderAndroidWebView(
         onRestoreCompleted = { epoch ->
             post {
                 if (epoch == restoreEpoch || epoch == 0) {
+                    audiobookCue?.let(::followCue)
                     alpha = 0f
                     visibility = View.VISIBLE
                     animate().cancel()

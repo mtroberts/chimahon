@@ -374,6 +374,15 @@ class ChimaReaderActivity : NovelReaderActivity() {
         startLookup(word, sentence, x, y, w, h, isVerticalWriting, screenshot = null, resolveAnchorFromWebView = true)
     }
 
+    private var audiobookAudio by mutableStateOf<chimahon.anki.LazyAnkiSentenceAudioProvider?>(null)
+
+    override fun onAudiobookLookupRequested(
+        word: String, sentence: String, sentenceOffset: Int, x: Float, y: Float, w: Float, h: Float,
+        audio: chimahon.anki.LazyAnkiSentenceAudioProvider?,
+    ) {
+        startLookup(word, sentence, x, y, w, h, false, null, false, sentenceOffset, audio)
+    }
+
     override suspend fun recognizeImage(bitmap: Bitmap, language: OcrLanguage): List<OcrResult> {
         val profileLanguage = getOrRefreshLookupPaths().first.languageCode
         val resolvedLanguage = OcrLanguage.entries.firstOrNull {
@@ -413,7 +422,9 @@ class ChimaReaderActivity : NovelReaderActivity() {
         screenshot: Bitmap?,
         resolveAnchorFromWebView: Boolean,
         sentenceOffset: Int = sentence.indexOf(word).coerceAtLeast(0),
+        audio: chimahon.anki.LazyAnkiSentenceAudioProvider? = null,
     ) {
+        audiobookAudio = audio
         val (profile, termPaths) = getOrRefreshLookupPaths()
         cancelActiveLookup()
         pendingShowByRects = false
@@ -541,6 +552,7 @@ class ChimaReaderActivity : NovelReaderActivity() {
                     activeProfile = if (popupVisible) getOrRefreshLookupPaths().first else popupState.activeProfile,
                     type = "novel",
                     mediaInfo = mediaInfo,
+                    mediaRequest = audiobookAudio?.let { chimahon.anki.AnkiMediaRequest(it) },
                     onRequestScreenshot = if (popupState.screenshot != null) {
                         { popupState.screenshot }
                     } else {

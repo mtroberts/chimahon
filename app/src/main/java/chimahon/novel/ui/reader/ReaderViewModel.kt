@@ -47,6 +47,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 import java.text.SimpleDateFormat
+import kotlinx.coroutines.ensureActive
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -63,6 +64,7 @@ sealed interface WebViewCommand {
     data class ApplySettings(val settings: ReaderSettings) : WebViewCommand
     data class ChangeFocusMode(val focusMode: Boolean) : WebViewCommand
     data class Paginate(val forward: Boolean) : WebViewCommand
+    data class FollowCue(val text: String?, val index: Int) : WebViewCommand
     data object ClearSelection : WebViewCommand
     data class HighlightSelection(val charCount: Int) : WebViewCommand
     data class GetSelectionRects(val charCount: Int, val startOffset: Int = 0) : WebViewCommand
@@ -1276,6 +1278,42 @@ class ReaderViewModel(
         val href = document.getChapterHref(spineIndex) ?: return null
         val baseDir = document.extractedDir ?: rootUrl
         return "file://${File(baseDir, href).absolutePath.replace("\\", "/")}"
+    }
+
+    private val audiobookChapters = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    private var audiobookSearch: Job? = null
+    private var audiobookTarget: Int? = null
+
+    fun followAudiobookCue(cue: chimahon.novel.audiobook.SrtLine?) {
+        audiobookSearch?.cancel()
+        val command = WebViewCommand.FollowCue(cue?.text, cue?.index ?: -1)
+        bridge.send(command)
+        if (cue == null) {
+            audiobookTarget = null
+            return
+        }
+        val current = index
+        val needle = cue.text.filterNot(Char::isWhitespace)
+        audiobookSearch = scope.launch {
+            val target = withContext(Dispatchers.IO) {
+                document.linearSpineItems.indices.sortedBy { kotlin.math.abs(it - current) }.firstOrNull { i ->
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    val text = audiobookChapters[i] ?: run {
+                        val html = document.contentOverride[i] ?: readPackageFile(i) ?: return@firstOrNull false
+                        val body = org.jsoup.Jsoup.parse(html).body()
+                        body.select("rt,rp,script,style").remove()
+                        body.wholeText().filterNot(Char::isWhitespace).also { audiobookChapters[i] = it }
+                    }
+                    needle in text
+                }
+            }
+            if (target != null && target != index && target != audiobookTarget) {
+                audiobookTarget = target
+                jumpToChapter(target)
+            } else if (target == index) {
+                audiobookTarget = null
+            }
+        }
     }
 
     private fun sendChapter(html: String) {

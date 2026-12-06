@@ -71,9 +71,12 @@ fun ReaderScreen(
     onSelectionRectsReceived: ((String) -> Unit)? = null,
     recognizeImage: suspend (Bitmap, OcrLanguage) -> List<OcrResult> = { _, _ -> emptyList() },
     onImageOcrLookupRequested: (String, String, Int, Float, Float, Float, Float, Boolean, Bitmap) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onAudiobookLookupRequested: (String, String, Int, Float, Float, Float, Float, chimahon.anki.LazyAnkiSentenceAudioProvider?) -> Unit = { _, _, _, _, _, _, _, _ -> },
 ) {
     val context = LocalContext.current
 
+    var bookAudio by remember(book.id) { mutableStateOf<chimahon.novel.audiobook.AudiobookController?>(null) }
+    var showAudiobook by remember { mutableStateOf(false) }
     var focusMode by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
     var tappedImageUri by remember { mutableStateOf<String?>(null) }
@@ -369,7 +372,16 @@ fun ReaderScreen(
                         tapZonePx = tapZonePx,
                         isPopupActive = isPopupActive,
                         onDismissPopupRequested = onDismissPopupRequested,
-                        onTextSelected = { word, sentence, x, y, w, h -> onLookupRequested(word, sentence, x, y, w, h) },
+                        onTextSelected = { word, sentence, x, y, w, h ->
+                            val controller = bookAudio
+                            val cue = controller?.selectSentence(sentence)
+                            if (controller != null && cue != null) {
+                                onAudiobookLookupRequested(word, sentence, sentence.indexOf(word).coerceAtLeast(0),
+                                    x, y, w, h, controller.sentenceAudioProvider(cue))
+                            } else {
+                                onLookupRequested(word, sentence, x, y, w, h)
+                            }
+                        },
                         onSentenceReady = onSentenceReady,
                         onInternalLinkClicked = { viewModel.jumpToUrl(it) },
                         onSelectionRectsReceived = onSelectionRectsReceived,
@@ -464,6 +476,10 @@ fun ReaderScreen(
                     contentColor = currentSettings.textColor,
                     onToggleHud = { onShowHudChanged(false) },
                     onToggleFocusMode = { focusMode = true },
+                    onOpenAudiobook = {
+                        showAudiobook = true
+                        onShowHudChanged(false)
+                    },
                     onOpenChapters = { activeSheet = ActiveSheet.Chapters },
                     onOpenAppearance = { activeSheet = ActiveSheet.Appearance },
                     onOpenStatistics = { activeSheet = ActiveSheet.Statistics },
@@ -524,6 +540,34 @@ fun ReaderScreen(
                 onDismiss = { tappedImageUri = null },
             )
         }
+
+        // Audiobook dial: full-screen layer on top of the EPUB. The dictionary popup is drawn
+        // by the activity after this screen, so it appears above the dial.
+        if (showAudiobook && readyVm != null) {
+            androidx.activity.compose.BackHandler(enabled = true) { showAudiobook = false }
+            val audiobookSettings = readyVm.getReaderSettings(context)
+            ReaderThemedArea(audiobookSettings) {
+                chimahon.novel.audiobook.AudiobookScreen(
+                    bookKey = book.folder ?: book.id,
+                    fontName = audiobookSettings.selectedFont,
+                    fontUrl = audiobookSettings.fontUrl,
+                    fontSize = audiobookSettings.fontSize.toFloat(),
+                    lineHeight = audiobookSettings.lineHeight.toFloat(),
+                    characterSpacing = audiobookSettings.characterSpacing.toFloat(),
+                    title = readyVm.document.title().orEmpty(),
+                    isPopupActive = isPopupActive,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    onBookController = { bookAudio = it },
+                    onFollow = readyVm::followAudiobookCue,
+                    onLookup = onAudiobookLookupRequested,
+                    onDismissPopup = onDismissPopupRequested,
+                    onClose = {
+                        onDismissPopupRequested()
+                        showAudiobook = false
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -574,6 +618,7 @@ private fun ReaderBottomBar(
     contentColor: Int,
     onToggleHud: () -> Unit,
     onToggleFocusMode: () -> Unit,
+    onOpenAudiobook: () -> Unit,
     onOpenChapters: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenStatistics: () -> Unit,
@@ -598,6 +643,13 @@ private fun ReaderBottomBar(
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconButton(onClick = onOpenAudiobook) {
+                Icon(
+                    Icons.Outlined.Headphones,
+                    contentDescription = "Audiobook",
+                    tint = Color(contentColor)
+                )
+            }
             IconButton(onClick = onOpenChapters) {
                 Icon(
                     Icons.AutoMirrored.Filled.List,

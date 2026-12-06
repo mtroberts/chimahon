@@ -9,6 +9,69 @@ window.hoshiReader = {
     // Added \p{Script=Hangul} to support Korean and clarified the CJK ideograph property.
     ttuRegexNegated: /[^0-9A-Za-z○◯々-〇〻ぁ-ゖゝ-ゞァ-ヺー０-９Ａ-Ｚａ-ｚｦ-ﾝ\p{Radical}\p{Unified_Ideograph}\p{Script=Hangul}]+/gimu,
 
+    followCue: function(text, index) {
+        const highlights = window.CSS?.highlights;
+        highlights?.delete('audiobook');
+        if (!text) {
+            this.audioCursor = null;
+            return false;
+        }
+
+        // Keep source offsets for ranges spanning ruby base text or inline markup.
+        if (!this.audioIndex) {
+            const walker = this.createWalker();
+            const offsets = [];
+            const characters = [];
+            let node;
+            while ((node = walker.nextNode())) {
+                if (node.parentElement?.closest('script,style,rt,rp')) continue;
+                for (let i = 0; i < node.length; i++) {
+                    if (/\s/.test(node.data[i])) continue;
+                    characters.push(node.data[i]);
+                    offsets.push([node, i]);
+                }
+            }
+            this.audioIndex = { text: characters.join(''), offsets };
+        }
+        const needle = text.replace(/\s/g, '');
+        if (!needle) return false;
+        const chapter = this.audioIndex;
+        const previous = this.audioCursor;
+        let start = previous && index < previous.index
+            ? chapter.text.lastIndexOf(needle, previous.start - 1)
+            : chapter.text.indexOf(needle, previous ? previous.start + Number(index > previous.index) : 0);
+        if (start < 0) start = chapter.text.indexOf(needle);
+        if (start < 0) return false;
+        this.audioCursor = { start, index };
+        const range = document.createRange();
+        const first = chapter.offsets[start];
+        const last = chapter.offsets[start + needle.length - 1];
+        range.setStart(first[0], first[1]);
+        range.setEnd(last[0], last[1] + 1);
+        if (highlights) {
+            if (!document.getElementById('chimahon-audiobook-style')) {
+                const style = document.createElement('style');
+                style.id = 'chimahon-audiobook-style';
+                style.textContent = '::highlight(audiobook) { background: #ffe082; color: #212121; }';
+                document.head.appendChild(style);
+            }
+            highlights.set('audiobook', new Highlight(range));
+        }
+        const rect = this.getRect(range);
+        if (this.continuousMode) {
+            const el = document.scrollingElement;
+            first[0].parentElement.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            const target = this.getRect(range);
+            el.scrollBy(this.isVertical() ? target.left - innerWidth / 2 : 0,
+                this.isVertical() ? 0 : target.top - innerHeight / 3);
+        } else {
+            const context = this.getScrollContext();
+            const offset = this.getPagePosition(context) + (context.vertical ? rect.top : rect.left);
+            this.registerSnapScroll(this.setPagePosition(context, this.alignToPage(context, offset)));
+        }
+        return true;
+    },
+
     isVertical: function() {
         return window.getComputedStyle(document.body).writingMode === "vertical-rl";
     },
