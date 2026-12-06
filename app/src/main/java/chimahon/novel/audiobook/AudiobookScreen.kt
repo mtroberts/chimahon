@@ -138,6 +138,7 @@ fun AudiobookScreen(
     onLookup: (ReaderLookup) -> Unit,
     onDismissPopup: () -> Unit,
     onFollow: (SrtLine?, String, String) -> Unit,
+    bookCueText: suspend (List<SrtLine>) -> Map<Int, String>,
     onToolbarHeight: (Int) -> Unit,
     onBookController: (AudiobookController?) -> Unit,
     onClose: () -> Unit,
@@ -150,6 +151,11 @@ fun AudiobookScreen(
     var menuOpen by remember { mutableStateOf(false) }
     val playingView = controller.ready && controller.draft == null && controller.error == null && !controller.loading
     val compact = bookView && playingView
+    val lines = controller.lines
+    var bookLines by remember(lines) { mutableStateOf(emptyMap<Int, String>()) }
+    LaunchedEffect(lines, bookView) {
+        if (!bookView && lines.isNotEmpty() && bookLines.isEmpty()) bookLines = bookCueText(lines)
+    }
     val activeCue = controller.lines.getOrNull(controller.activeIndex)
     LaunchedEffect(compact, activeCue, controller.lines) {
         val index = controller.activeIndex
@@ -231,6 +237,7 @@ fun AudiobookScreen(
                 )
                 controller.loading || !controller.ready -> LoadingScreen(Modifier.weight(1f).fillMaxWidth())
                 !bookView -> Dial(
+                    bookLines = bookLines,
                     controller = controller,
                     fontFamily = fontFamily,
                     fontSize = settings.fontSize.toFloat(),
@@ -339,6 +346,7 @@ private fun SetupPane(controller: AudiobookController, modifier: Modifier = Modi
 
 @Composable
 private fun Dial(
+    bookLines: Map<Int, String>,
     controller: AudiobookController,
     fontFamily: FontFamily?,
     fontSize: Float,
@@ -466,8 +474,9 @@ private fun Dial(
                 }
                 val fog by animateFloatAsState(target, label = "fog")
 
+                val displayText = bookLines[index] ?: line.text
                 DialLine(
-                    text = line.text,
+                    text = displayText,
                     fontFamily = fontFamily,
                     fontSize = fontSize,
                     lineHeight = lineHeight,
@@ -480,13 +489,13 @@ private fun Dial(
                     },
                     onBackgroundTap = { if (isPopupActive) onDismissPopup() },
                     onLookupAt = { offset, anchor ->
-                        val word = wordFrom(line.text, offset)
+                        val word = wordFrom(displayText, offset)
                         if (word.isNotBlank()) {
                             controller.pause()
                             onLookup(
                                 ReaderLookup(
                                     word,
-                                    line.text,
+                                    displayText,
                                     offset,
                                     anchor.left,
                                     anchor.top,
@@ -643,7 +652,7 @@ private fun ReadingView(controller: AudiobookController) {
     var open by remember { mutableStateOf(false) }
     val bookView = controller.state.readAlong
     TextButton(onClick = { open = true }) {
-        Text(if (bookView) "Book view" else "Subtitle view")
+        Text(if (bookView) "Book view" else "Line view")
         Icon(Icons.Filled.ExpandMore, contentDescription = null)
     }
     if (open) {
@@ -654,7 +663,7 @@ private fun ReadingView(controller: AudiobookController) {
                     controller.setReadAlong(true)
                     open = false
                 }
-                ReadingOption("Subtitle view", "Browse the timed lines from the SRT file.", !bookView) {
+                ReadingOption("Line view", "Read the book one timed line at a time. Unmatched lines use the subtitles.", !bookView) {
                     controller.setReadAlong(false)
                     open = false
                 }

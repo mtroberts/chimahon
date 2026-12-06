@@ -552,6 +552,7 @@ fun ReaderScreen(
                     title = readyVm.document.title().orEmpty(),
                     isPopupActive = isPopupActive,
                     modifier = Modifier.align(Alignment.BottomCenter),
+                    bookCueText = readyVm::bookCueText,
                     onToolbarHeight = { toolbarHeight = it },
                     onBookController = { bookAudio = it },
                     onFollow = readyVm::followAudiobookCue,

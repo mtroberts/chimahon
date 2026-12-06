@@ -18,7 +18,7 @@ data class SrtLine(
     }
 }
 
-private val cueSeparators = Regex("""[\s\p{Z}\p{P}]+""")
+internal val cueSeparators = Regex("""[\s\p{Z}\p{P}]+""")
 
 internal fun String.audiobookMatchText(): String = replace(cueSeparators, "")
 

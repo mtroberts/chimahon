@@ -1,0 +1,83 @@
+package chimahon.novel.audiobook
+
+import org.jsoup.Jsoup
+
+internal fun audiobookBody(html: String) = Jsoup.parse(html).body().apply {
+    select("rt,rp,script,style").remove()
+}
+
+/** Matches locally available book text to cue indices. Audio and timing stay attached to the original cue. */
+internal class BookCueText(lines: List<SrtLine>) {
+    private val keys = lines.map { it.text.audiobookMatchText() }
+    private val indices = keys.indices.filter { keys[it].isNotEmpty() }.groupBy { keys[it] }
+    private val byPrefix = indices.keys.groupBy { it.take(4) }
+    private val prefixLengths = byPrefix.keys.map { it.length }.distinct()
+    private val matches = mutableMapOf<String, String?>()
+    private val between = mutableMapOf<Int, String?>()
+
+    fun addChapter(html: String) {
+        val body = audiobookBody(html)
+        body.select("p,div,li,h1,h2,h3,h4,h5,h6").appendText("\n")
+        var previous = ""
+        var middle = ""
+        for (line in body.wholeText().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }) {
+            val key = matchFragments(line)
+            // A single differing line between two unique, consecutive book anchors.
+            val left = indices[previous]?.singleOrNull()
+            val right = indices[key]?.singleOrNull()
+            if (left != null && right == left + 2 && middle.isNotEmpty()) {
+                val length = keys[left + 1].length
+                if (middle.audiobookMatchText().length in maxOf(1, length / 2)..(length * 2)) {
+                    between.record(left + 1, middle)
+                }
+            }
+            previous = middle.audiobookMatchText()
+            middle = line
+        }
+    }
+
+    private fun matchFragments(line: String): String {
+        val offsets = IntArray(line.length)
+        val key = buildString {
+            for (part in cueSeparators.splitToSequence(line)) {
+                // Map each retained UTF-16 character back to its book offset.
+                if (part.isEmpty()) continue
+                val start = line.indexOf(part, if (isEmpty()) 0 else offsets[length - 1] + 1)
+                for (i in part.indices) offsets[length + i] = start + i
+                append(part)
+            }
+        }
+        for (i in key.indices) {
+            for (size in prefixLengths) {
+                if (i + size > key.length) continue
+                val candidates = byPrefix[key.substring(i, i + size)] ?: continue
+                for (cue in candidates) {
+                    if (!key.startsWith(cue, i)) continue
+                    val end = i + cue.length
+                    var startOffset = offsets[i]
+                    var endOffset = offsets[end - 1] + 1
+                    if (i == 0) startOffset = 0 else {
+                        while (startOffset > offsets[i - 1] + 1 && line[startOffset - 1] in openingMarks) startOffset--
+                    }
+                    val limit = if (end == key.length) line.length else offsets[end]
+                    while (endOffset < limit && line[endOffset] !in openingMarks) endOffset++
+                    matches.record(cue, line.substring(startOffset, endOffset).trim())
+                }
+            }
+        }
+        return key
+    }
+
+    private val openingMarks = "「『（〈《【“‘(["
+
+    // Different renderings of repeated words are ambiguous without more context.
+    private fun <K> MutableMap<K, String?>.record(key: K, text: String) {
+        if (key !in this) put(key, text) else if (get(key) != text) put(key, null)
+    }
+
+    fun result(): Map<Int, String> = buildMap {
+        keys.forEachIndexed { index, key ->
+            (matches[key] ?: between[index])?.let { put(index, it) }
+        }
+    }
+}

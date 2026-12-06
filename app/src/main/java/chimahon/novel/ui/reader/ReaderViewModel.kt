@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import chimahon.novel.audiobook.SrtLine
+import chimahon.novel.audiobook.BookCueText
+import chimahon.novel.audiobook.audiobookBody
 import chimahon.novel.audiobook.audiobookMatchText
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.BookStorage
@@ -1290,6 +1292,15 @@ class ReaderViewModel(
     private var audiobookSearch: Job? = null
     private var audiobookTarget: Int? = null
 
+    suspend fun bookCueText(lines: List<SrtLine>): Map<Int, String> = withContext(Dispatchers.IO) {
+        val text = BookCueText(lines)
+        for (i in document.linearSpineItems.indices) {
+            currentCoroutineContext().ensureActive()
+            (document.contentOverride[i] ?: readPackageFile(i))?.let(text::addChapter)
+        }
+        text.result()
+    }
+
     fun followAudiobookCue(cue: SrtLine?, before: String, after: String) {
         audiobookSearch?.cancel()
         val command = WebViewCommand.FollowCue(cue?.text, cue?.index ?: -1, before.takeLast(128), after.take(128))
@@ -1315,8 +1326,7 @@ class ReaderViewModel(
                     currentCoroutineContext().ensureActive()
                     val text = audiobookChapters[i] ?: run {
                         val html = document.contentOverride[i] ?: readPackageFile(i) ?: return@firstOrNull false
-                        val body = org.jsoup.Jsoup.parse(html).body()
-                        body.select("rt,rp,script,style").remove()
+                        val body = audiobookBody(html)
                         body.wholeText().audiobookMatchText().also {
                             if (abs(i - current) <= 1 || needle in it) audiobookChapters.put(i, it)
                         }
