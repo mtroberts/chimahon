@@ -6,7 +6,7 @@ import android.os.Bundle
 import java.io.File
 import android.os.SystemClock
 import android.util.Log
-import chimahon.novel.audiobook.AudiobookLookup
+import chimahon.novel.ui.reader.ReaderLookup
 import chimahon.novel.data.BookStorage
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
@@ -364,54 +364,12 @@ class ChimaReaderActivity : NovelReaderActivity() {
         val activeProfile: chimahon.anki.AnkiProfile,
         val screenshot: Bitmap? = null,
         val sentenceOffset: Int = 0,
+        val audio: chimahon.anki.LazyAnkiSentenceAudioProvider? = null,
     )
 
     private var lookupDeferred: kotlinx.coroutines.Deferred<chimahon.DictionaryRepository.LookupResult2>? = null
     private var pendingShowByRects = false
     private var lookupStartTime: Long = 0L
-
-    /** Called by [NovelReaderActivity] whenever the user selects text in the WebView. */
-    override fun onLookupRequested(word: String, sentence: String, x: Float, y: Float, w: Float, h: Float) {
-        lookupEpubWord(word, sentence, x, y, w, h, audio = null)
-    }
-
-    private fun lookupEpubWord(
-        word: String,
-        sentence: String,
-        x: Float,
-        y: Float,
-        w: Float,
-        h: Float,
-        audio: chimahon.anki.LazyAnkiSentenceAudioProvider?,
-        sentenceOffset: Int = sentence.indexOf(word).coerceAtLeast(0),
-    ) {
-        startLookup(
-            word, sentence, x, y, w, h, isVerticalWriting,
-            screenshot = null,
-            resolveAnchorFromWebView = true,
-            sentenceOffset = sentenceOffset,
-            audio = audio,
-        )
-    }
-
-    private var audiobookAudio by mutableStateOf<chimahon.anki.LazyAnkiSentenceAudioProvider?>(null)
-
-    override fun onAudiobookLookupRequested(lookup: AudiobookLookup) {
-        with(lookup) {
-            if (fromEpub) {
-                lookupEpubWord(word, sentence, x, y, width, height, audio, sentenceOffset)
-                return
-            }
-            startLookup(
-                word, sentence, x, y, width, height,
-                vertical = false,
-                screenshot = null,
-                resolveAnchorFromWebView = false,
-                sentenceOffset = sentenceOffset,
-                audio = audio,
-            )
-        }
-    }
 
     override suspend fun recognizeImage(bitmap: Bitmap, language: OcrLanguage): List<OcrResult> {
         val profileLanguage = getOrRefreshLookupPaths().first.languageCode
@@ -422,39 +380,8 @@ class ChimaReaderActivity : NovelReaderActivity() {
         return recognizePage(bitmap, resolvedLanguage)
     }
 
-    override fun onImageOcrLookupRequested(
-        word: String,
-        sentence: String,
-        sentenceOffset: Int,
-        x: Float,
-        y: Float,
-        w: Float,
-        h: Float,
-        vertical: Boolean,
-        bitmap: Bitmap,
-    ) {
-        startLookup(
-            word, sentence, x, y, w, h, vertical,
-            screenshot = bitmap,
-            resolveAnchorFromWebView = false,
-            sentenceOffset = sentenceOffset,
-        )
-    }
-
-    private fun startLookup(
-        word: String,
-        sentence: String,
-        x: Float,
-        y: Float,
-        w: Float,
-        h: Float,
-        vertical: Boolean,
-        screenshot: Bitmap?,
-        resolveAnchorFromWebView: Boolean,
-        sentenceOffset: Int = sentence.indexOf(word).coerceAtLeast(0),
-        audio: chimahon.anki.LazyAnkiSentenceAudioProvider? = null,
-    ) {
-        audiobookAudio = audio
+    override fun onLookupRequested(lookup: ReaderLookup) {
+        val word = lookup.lookupText
         val (profile, termPaths) = getOrRefreshLookupPaths()
         cancelActiveLookup()
         pendingShowByRects = false
@@ -469,12 +396,16 @@ class ChimaReaderActivity : NovelReaderActivity() {
         }
         // Set preliminary state with tap coordinates; refined to exact
         // character position when rects arrive from JS (match path).
-        lookupState = LookupState(word, sentence, x, y, w, h, vertical, profile, screenshot, sentenceOffset)
+        lookupState = LookupState(
+            word, lookup.sentence, lookup.x, lookup.y, lookup.width, lookup.height,
+            if (lookup.fromWebView) isVerticalWriting else lookup.vertical,
+            profile, lookup.screenshot, lookup.sentenceOffset, lookup.audio,
+        )
 
         lifecycleScope.launch(Dispatchers.Default) {
             val result = try { lookupDeferred?.await() } catch (_: Exception) { null }
             val firstMatched = result?.results?.firstOrNull()?.matched
-            if (firstMatched != null && resolveAnchorFromWebView) {
+            if (firstMatched != null && lookup.fromWebView) {
                 val matchOffset = word.indexOf(firstMatched).coerceAtLeast(0)
                 val charCount = firstMatched.codePointCount(0, firstMatched.length)
                 withContext(Dispatchers.Main) {
@@ -483,7 +414,6 @@ class ChimaReaderActivity : NovelReaderActivity() {
                 }
             } else {
                 withContext(Dispatchers.Main) {
-                    lookupState = lookupState?.copy(anchorX = x, anchorY = y, anchorWidth = w, anchorHeight = h)
                     popupVisible = true
                     isPopupActive = true
                 }
@@ -582,7 +512,7 @@ class ChimaReaderActivity : NovelReaderActivity() {
                     activeProfile = if (popupVisible) getOrRefreshLookupPaths().first else popupState.activeProfile,
                     type = "novel",
                     mediaInfo = mediaInfo,
-                    mediaRequest = audiobookAudio?.let { chimahon.anki.AnkiMediaRequest(it) },
+                    mediaRequest = popupState.audio?.let { chimahon.anki.AnkiMediaRequest(it) },
                     onRequestScreenshot = if (popupState.screenshot != null) {
                         { popupState.screenshot }
                     } else {

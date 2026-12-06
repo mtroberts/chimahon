@@ -1,6 +1,6 @@
 package chimahon.novel.source
 
-import chimahon.novel.audiobook.isAudiobookFile
+import kotlinx.coroutines.sync.Mutex
 import android.content.ContentResolver
 import android.content.Context
 import chimahon.novel.data.BookImporter
@@ -24,6 +24,7 @@ import java.io.File
  * named by stableId, keeping DB/URL identity intact.
  */
 object LocalNovelFiles {
+    internal val mutationLock = Mutex()
 
     fun publicRoot(context: Context): File? = runCatching {
         val manager: StorageManager = Injekt.get()
@@ -81,15 +82,19 @@ object LocalNovelFiles {
     /**
      * Removes extracted content while preserving top-level EPUB and audiobook files. Best-effort per entry; true when anything was removed.
      */
-    fun pruneUniDirToEpubs(dir: UniFile): Boolean = runCatching {
+    internal fun pruneExtractedFiles(dir: UniFile, retainedEpub: String? = null): Boolean {
+        dir.recoverOverwrites()
         var pruned = false
         dir.listFiles()
-            ?.filterNot { it.isFile && (it.name?.endsWith(".epub", true) == true || isAudiobookFile(it.name)) }
+            ?.filterNot {
+                val keepEpub = if (retainedEpub == null) it.name?.endsWith(".epub", true) == true else it.name == retainedEpub
+                it.isFile && (keepEpub || isAudiobookFile(it.name))
+            }
             ?.forEach {
                 if (runCatching { it.delete() }.getOrDefault(false)) pruned = true
             }
-        pruned
-    }.getOrDefault(false)
+        return pruned
+    }
 
     /**
      * Readable File dir for a book: directly-readable extracted content wins

@@ -1,6 +1,10 @@
 package chimahon.novel.data
 
-import chimahon.novel.audiobook.isAudiobookFile
+import chimahon.novel.source.isAudiobookFile
+import chimahon.novel.source.LocalNovelFiles
+import chimahon.novel.source.recoverOverwrites
+import kotlinx.coroutines.sync.withLock
+import com.hippo.unifile.UniFile
 import chimahon.novel.audiobook.sameAudiobookContent
 import android.content.Context
 import android.graphics.Bitmap
@@ -81,10 +85,12 @@ object BookImporter {
 
             if (stableFolderId != null) {
                 require(stableFolderId.matches(Regex("opds_[0-9a-f]{32}"))) { "Invalid book folder identity" }
-                return@withContext importStableBook(
-                    context, stableFolderId, workFile, workDir, title, author,
-                    extractedBook.language, categoryIds.orEmpty(), targetRoot, targetRootUni,
-                )
+                return@withContext LocalNovelFiles.mutationLock.withLock {
+                    importStableBook(
+                        context, stableFolderId, workFile, workDir, title, author,
+                        extractedBook.language, categoryIds.orEmpty(), targetRoot, targetRootUni,
+                    )
+                }
             }
 
             // UniFile-first: one copy path for file and tree schemes alike.
@@ -96,11 +102,10 @@ object BookImporter {
                     targetRootUni, title,
                 ) ?: return@withContext ImportResult(error = "Could not create book folder")
                 val dirName = uniDir.name ?: title
-                replacePublicEpub(context, uniDir, dirName, workFile)
-                // A reimport replaces extracted content and earlier EPUB editions.
-                uniDir.listFiles()?.filterNot {
-                    it.name == "$dirName.epub" || (it.isFile && isAudiobookFile(it.name))
-                }?.forEach { runCatching { it.delete() } }
+                LocalNovelFiles.mutationLock.withLock {
+                    replacePublicEpub(context, uniDir, dirName, workFile)
+                    LocalNovelFiles.pruneExtractedFiles(uniDir, "$dirName.epub")
+                }
                 return@withContext ImportResult(
                     metadata = BookMetadata(
                         id = dirName,
@@ -127,7 +132,7 @@ object BookImporter {
 
             Log.d(TAG, "Import folder: ${bookDir.absolutePath} ($title | $author)")
 
-            replaceLocalBook(bookDir, workDir, workFile)
+            LocalNovelFiles.mutationLock.withLock { replaceLocalBook(bookDir, workDir, workFile) }
 
             Log.d(TAG, "Extracted to: ${bookDir.absolutePath}")
             val extractedFiles = bookDir.walkTopDown().take(20).map { it.relativeTo(bookDir).path }.toList()
@@ -235,6 +240,7 @@ object BookImporter {
         var committed = false
         try {
             if (!extracted.renameTo(staged)) extracted.copyRecursively(staged, overwrite = false)
+            if (destination.isDirectory) checkNotNull(UniFile.fromFile(destination)).recoverOverwrites()
             destination.listFiles()?.filter { it.isFile && isAudiobookFile(it.name) }?.forEach {
                 val target = File(staged, it.name)
                 if (target.exists()) {

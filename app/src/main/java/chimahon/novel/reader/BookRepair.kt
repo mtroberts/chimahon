@@ -1,6 +1,7 @@
 package chimahon.novel.reader
 
-import chimahon.novel.audiobook.isAudiobookFile
+import com.hippo.unifile.UniFile
+import kotlinx.coroutines.sync.withLock
 import android.content.Context
 import chimahon.novel.data.epub.EpubBook
 import chimahon.novel.data.epub.EpubParser
@@ -71,7 +72,7 @@ suspend fun cleanBrokenBookFiles(
     context: Context,
     bookId: String,
     rootDir: File,
-): BookCleanReport {
+): BookCleanReport = LocalNovelFiles.mutationLock.withLock {
     var cacheDropped = false
     var treePruned = false
 
@@ -91,15 +92,7 @@ suspend fun cleanBrokenBookFiles(
 
     if (rootDir.isDirectory && fileHasEpub) {
         treePruned = runCatching {
-            var pruned = false
-            rootDir.listFiles()
-                ?.filterNot { it.isFile && (it.extension.equals("epub", true) || isAudiobookFile(it.name)) }
-                ?.forEach {
-                    if (runCatching { if (it.isDirectory) it.deleteRecursively() else it.delete() }.getOrDefault(false)) {
-                        pruned = true
-                    }
-                }
-            pruned
+            LocalNovelFiles.pruneExtractedFiles(checkNotNull(UniFile.fromFile(rootDir)))
         }.getOrDefault(false)
     }
 
@@ -111,12 +104,12 @@ suspend fun cleanBrokenBookFiles(
                     ?.any { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true } == true
             } == true
             if (uniHasEpub && uniDir != null && uniDir.isDirectory) {
-                if (LocalNovelFiles.pruneUniDirToEpubs(uniDir)) treePruned = true
+                if (LocalNovelFiles.pruneExtractedFiles(uniDir)) treePruned = true
             }
         }
     }
 
-    return BookCleanReport(
+    BookCleanReport(
         cacheDropped = cacheDropped,
         treePruned = treePruned,
         sourceEpubPresent = sourceEpubPresent,

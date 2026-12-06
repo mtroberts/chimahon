@@ -812,7 +812,8 @@ window.hoshiReader = {
             start = 0;
         }
 
-        return (partsBefore.reverse().join('') + partsAfter.join('')).trim();
+        const before = partsBefore.reverse().join('');
+        return { sentence: (before + partsAfter.join('')).trim(), offset: before.trimStart().length };
     },
 
     findImageElement: function(el) {
@@ -958,7 +959,7 @@ window.hoshiReader = {
             this.selectionStartNode = hit.node;
             this.selectionStartOffset = hit.offset;
             this.selectionRanges = ranges;
-            const sentence = this.getSentence(hit.node, hit.offset);
+            const { sentence, offset: sentenceOffset } = this.getSentence(hit.node, hit.offset);
 
             // Use Hoshi's approach: calculate bounding box based ONLY on the first character
             // This prevents the popup from jumping far away when a long phrase is selected.
@@ -980,7 +981,7 @@ window.hoshiReader = {
             }
 
             if (window.ReaderAndroid && window.ReaderAndroid.onTextSelected) {
-                window.ReaderAndroid.onTextSelected(word, sentence, minX, minY, maxX - minX, maxY - minY);
+                window.ReaderAndroid.onTextSelected(word, sentence, sentenceOffset, minX, minY, maxX - minX, maxY - minY);
                 return true;
             }
         }

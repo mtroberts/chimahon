@@ -1,6 +1,8 @@
 package chimahon.novel.audiobook
 
 import chimahon.novel.data.BookImporter
+import chimahon.novel.source.LocalNovelFiles
+import com.hippo.unifile.UniFile
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -8,6 +10,33 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
 class AudiobookFolderTest {
+    @Test
+    fun `pruning recovers an interrupted overwrite before removing extracted files`(@TempDir dir: File) {
+        val id = java.util.UUID.randomUUID()
+        File(dir, "Novel.epub").writeText("book")
+        File(dir, "voice.mp3").writeText("unvalidated")
+        File(dir, ".voice.mp3.$id.backup").writeText("original")
+        File(dir, "page.xhtml").writeText("extracted")
+        LocalNovelFiles.pruneExtractedFiles(checkNotNull(UniFile.fromFile(dir))) shouldBe true
+        dir.list()?.toSet() shouldBe setOf("Novel.epub", "voice.mp3")
+        File(dir, "voice.mp3").readText() shouldBe "original"
+    }
+
+    @Test
+    fun `reimport preserves a committed recording before removing its backup`(@TempDir root: File) {
+        val id = java.util.UUID.randomUUID()
+        val dir = File(root, "Novel").apply { mkdir() }
+        File(dir, "voice.mp3").writeText("replacement")
+        File(dir, ".voice.mp3.$id.backup").writeText("old")
+        File(dir, ".chimahon-audio-$id.commit").createNewFile()
+        val extracted = File(root, "incoming").apply { mkdir() }
+        File(extracted, "page.xhtml").writeText("<p>new book</p>")
+        val epub = File(root, "source.epub").apply { writeText("book") }
+        BookImporter.replaceLocalBook(dir, extracted, epub)
+        File(dir, "voice.mp3").readText() shouldBe "replacement"
+        dir.list()?.toSet() shouldBe setOf("voice.mp3", "page.xhtml", "Novel.epub")
+    }
+
     @Test
     fun `discovers a sole pair even when the names differ`() {
         matchAudiobookFiles(listOf("book.epub", "Recording.M4B", "translation.SRT")) shouldBe

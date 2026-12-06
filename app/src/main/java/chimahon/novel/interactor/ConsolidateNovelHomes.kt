@@ -1,6 +1,8 @@
 package chimahon.novel.interactor
 
-import chimahon.novel.audiobook.isAudiobookFile
+import chimahon.novel.source.isAudiobookFile
+import chimahon.novel.source.recoverOverwrites
+import kotlinx.coroutines.sync.withLock
 import android.app.Application
 import android.content.Context
 import chimahon.novel.data.BookStorage
@@ -58,7 +60,7 @@ class ConsolidateNovelHomes(
             novelRepository.getNovelsBySourceId(Novel.LOCAL_SOURCE_ID)
         }.getOrNull().orEmpty()
         for (novel in locals) {
-            runCatching { consolidateNovel(novel, publicUni, claimedSlots) }
+            runCatching { LocalNovelFiles.mutationLock.withLock { consolidateNovel(novel, publicUni, claimedSlots) } }
                 .onFailure {
                     failed = true
                     logcat(LogPriority.WARN, it) { "Novel consolidation failed for novel ${novel.id}" }
@@ -89,7 +91,7 @@ class ConsolidateNovelHomes(
 
         if (publicHasEpub) {
             // Home, possibly untidy: prune an extracted tree down to the epub.
-            LocalNovelFiles.pruneUniDirToEpubs(publicDir!!)
+            LocalNovelFiles.pruneExtractedFiles(publicDir!!)
             repointRow(novel, folder, slot)
             refreshCover(novel, slot)
             deletePrivateTree(folder)
@@ -204,7 +206,9 @@ class ConsolidateNovelHomes(
         if (folder == null) return
         val priv = File(BookStorage.getBooksDirectory(app), folder)
         // Existing manual selections can still point into a legacy private folder.
-        if (priv.isDirectory && priv.listFiles()?.none { isAudiobookFile(it.name) } == true) {
+        if (!priv.isDirectory) return
+        checkNotNull(UniFile.fromFile(priv)).recoverOverwrites()
+        if (priv.listFiles()?.none { isAudiobookFile(it.name) } == true) {
             runCatching { priv.deleteRecursively() }
         }
     }

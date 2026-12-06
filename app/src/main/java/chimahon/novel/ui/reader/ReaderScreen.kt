@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import chimahon.novel.audiobook.AudiobookLookup
 import chimahon.novel.data.BookImporter
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.Statistics
@@ -64,7 +63,7 @@ fun ReaderScreen(
     showHud: Boolean = false,
     onShowHudChanged: (Boolean) -> Unit = {},
     onThemeChanged: (backgroundColor: Int) -> Unit = {},
-    onLookupRequested: (String, String, Float, Float, Float, Float) -> Unit = { _, _, _, _, _, _ -> },
+    onLookupRequested: (ReaderLookup) -> Unit = {},
     onSentenceReady: (sentence: String) -> Unit = {},
     onDismissPopupRequested: () -> Unit = {},
     isPopupActive: Boolean = false,
@@ -73,8 +72,6 @@ fun ReaderScreen(
     settingsNamespace: String? = null,
     onSelectionRectsReceived: ((String) -> Unit)? = null,
     recognizeImage: suspend (Bitmap, OcrLanguage) -> List<OcrResult> = { _, _ -> emptyList() },
-    onImageOcrLookupRequested: (String, String, Int, Float, Float, Float, Float, Boolean, Bitmap) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
-    onAudiobookLookupRequested: (AudiobookLookup) -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -376,21 +373,12 @@ fun ReaderScreen(
                         tapZonePx = tapZonePx,
                         isPopupActive = isPopupActive,
                         onDismissPopupRequested = onDismissPopupRequested,
-                        onTextSelected = { word, sentence, x, y, w, h ->
+                        onTextSelected = { lookup ->
                             val controller = bookAudio
-                            // The WebView returns the suffix from the tapped character to the sentence break.
-                            val offset = if (controller != null) sentence.lastIndexOf(word) else -1
-                            val cue = controller?.selectSentence(sentence, offset)
-                            if (controller != null && cue != null) {
-                                onAudiobookLookupRequested(
-                                    AudiobookLookup(
-                                        word, sentence, offset,
-                                        x, y, w, h, controller.sentenceAudioProvider(cue), fromEpub = true,
-                                    ),
-                                )
-                            } else {
-                                onLookupRequested(word, sentence, x, y, w, h)
-                            }
+                            val cue = controller?.selectSentence(lookup.sentence, lookup.sentenceOffset)
+                            onLookupRequested(
+                                if (controller != null && cue != null) lookup.copy(audio = controller.sentenceAudioProvider(cue)) else lookup,
+                            )
                         },
                         onSentenceReady = onSentenceReady,
                         onInternalLinkClicked = { viewModel.jumpToUrl(it) },
@@ -545,7 +533,7 @@ fun ReaderScreen(
                         book.lang?.startsWith("${it.bcp47}-", ignoreCase = true) == true
                 } ?: OcrLanguage.JAPANESE,
                 recognizeImage = recognizeImage,
-                onOcrLookupRequested = onImageOcrLookupRequested,
+                onOcrLookupRequested = onLookupRequested,
                 isPopupActive = isPopupActive,
                 onDismissPopupRequested = onDismissPopupRequested,
                 onDismiss = { tappedImageUri = null },
@@ -556,21 +544,16 @@ fun ReaderScreen(
         // by the activity after this screen, so it appears above the dial.
         if (showAudiobook && readyVm != null) {
             androidx.activity.compose.BackHandler(enabled = !isPopupActive) { showAudiobook = false }
-            val audiobookSettings = readyVm.getReaderSettings(context)
-            ReaderThemedArea(audiobookSettings) {
+            ReaderThemedArea(currentSettings) {
                 chimahon.novel.audiobook.AudiobookScreen(
                     bookKey = book.folder ?: book.id,
-                    fontName = audiobookSettings.selectedFont,
-                    fontUrl = audiobookSettings.fontUrl,
-                    fontSize = audiobookSettings.fontSize.toFloat(),
-                    lineHeight = audiobookSettings.lineHeight.toFloat(),
-                    characterSpacing = audiobookSettings.characterSpacing.toFloat(),
+                    settings = currentSettings,
                     title = readyVm.document.title().orEmpty(),
                     isPopupActive = isPopupActive,
                     modifier = Modifier.align(Alignment.BottomCenter),
                     onBookController = { bookAudio = it },
                     onFollow = readyVm::followAudiobookCue,
-                    onLookup = onAudiobookLookupRequested,
+                    onLookup = onLookupRequested,
                     onDismissPopup = onDismissPopupRequested,
                     onClose = {
                         onDismissPopupRequested()

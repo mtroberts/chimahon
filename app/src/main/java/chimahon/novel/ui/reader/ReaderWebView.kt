@@ -48,7 +48,7 @@ fun ReaderWebView(
     swipeThreshold: Int = 96,
     tapZonePx: Int = 100,
     isPopupActive: Boolean = false,
-    onTextSelected: (word: String, sentence: String, x: Float, y: Float, w: Float, h: Float) -> Unit = { _, _, _, _, _, _ -> },
+    onTextSelected: (ReaderLookup) -> Unit = {},
     onSentenceReady: (sentence: String) -> Unit = {},
     onDismissPopupRequested: () -> Unit = {},
     onInternalLinkClicked: (url: String) -> Unit = {},
@@ -377,7 +377,7 @@ private class ReaderAndroidWebView(
     private val swipeThreshold: Int = 96,
     private val tapZonePx: Int = 100,
     var isPopupActive: Boolean = false,
-    private val onTextSelectedCallback: (word: String, sentence: String, x: Float, y: Float, w: Float, h: Float) -> Unit = { _, _, _, _, _, _ -> },
+    private val onTextSelectedCallback: (ReaderLookup) -> Unit = {},
     private val onSentenceReadyCallback: (sentence: String) -> Unit = {},
     private val onDismissPopupRequested: () -> Unit = {},
     internal val onInternalLinkClicked: (url: String) -> Unit = {},
@@ -503,12 +503,12 @@ private class ReaderAndroidWebView(
                 }
             }
         },
-        onTextSelectedCallback = { word, sentence, x, y, w, h ->
+        onTextSelectedCallback = { word, sentence, offset, x, y, w, h ->
             post {
                 val viewScale = cssScale()
                 val loc = IntArray(2)
                 getLocationOnScreen(loc)
-                onTextSelectedCallback(word, sentence, x * viewScale + loc[0], y * viewScale + loc[1], w * viewScale, h * viewScale)
+                onTextSelectedCallback(ReaderLookup(word, sentence, offset, x * viewScale + loc[0], y * viewScale + loc[1], w * viewScale, h * viewScale, fromWebView = true))
             }
         },
         onBackgroundTap = { x, y ->
@@ -1545,7 +1545,7 @@ private class ReaderAndroidWebView(
 
 private class ReaderJavascriptBridge(
     private val onRestoreCompleted: (Int) -> Unit,
-    private val onTextSelectedCallback: (word: String, sentence: String, x: Float, y: Float, w: Float, h: Float) -> Unit = { _, _, _, _, _, _ -> },
+    private val onTextSelectedCallback: (word: String, sentence: String, offset: Int, x: Float, y: Float, w: Float, h: Float) -> Unit = { _, _, _, _, _, _, _ -> },
     private val onBackgroundTap: (x: Float, y: Float) -> Unit = { _, _ -> },
     private val onSentenceReadyCallback: (sentence: String) -> Unit = {},
     private val onImageTappedCallback: (imageUrl: String) -> Unit = {},
@@ -1559,8 +1559,8 @@ private class ReaderJavascriptBridge(
     }
 
     @JavascriptInterface
-    fun onTextSelected(word: String, sentence: String, x: Float, y: Float, w: Float, h: Float) {
-        if (word.isNotBlank()) onTextSelectedCallback.invoke(word, sentence, x, y, w, h)
+    fun onTextSelected(word: String, sentence: String, offset: Int, x: Float, y: Float, w: Float, h: Float) {
+        if (word.isNotBlank()) onTextSelectedCallback.invoke(word, sentence, offset, x, y, w, h)
     }
 
     @JavascriptInterface

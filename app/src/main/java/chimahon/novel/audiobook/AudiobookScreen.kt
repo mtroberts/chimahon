@@ -36,7 +36,11 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
+import tachiyomi.presentation.core.screens.LoadingScreen
+import chimahon.novel.ui.reader.ReaderLookup
+import chimahon.novel.ui.reader.ReaderSettings
+import eu.kanade.presentation.components.RadioMenuItem
+import eu.kanade.presentation.components.glyphAt
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
@@ -111,13 +115,9 @@ private class AlignGuard {
 fun AudiobookScreen(
     bookKey: String,
     title: String,
-    fontName: String,
-    fontUrl: String?,
-    fontSize: Float,
-    lineHeight: Float,
-    characterSpacing: Float,
+    settings: ReaderSettings,
     isPopupActive: Boolean,
-    onLookup: (AudiobookLookup) -> Unit,
+    onLookup: (ReaderLookup) -> Unit,
     onDismissPopup: () -> Unit,
     onFollow: (SrtLine?, String, String) -> Unit,
     onBookController: (AudiobookController?) -> Unit,
@@ -179,6 +179,8 @@ fun AudiobookScreen(
             dismissButton = { TextButton(onClick = controller::dismissOverwrite) { Text("Cancel") } },
         )
     }
+    val fontName = settings.selectedFont
+    val fontUrl = settings.fontUrl
     val fontFamily: FontFamily? = remember(fontName, fontUrl) {
         when {
             fontUrl != null -> runCatching {
@@ -253,20 +255,15 @@ fun AudiobookScreen(
                     controller = controller,
                     modifier = Modifier.weight(1f),
                 )
-                controller.loading || !controller.ready -> Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator() }
+                controller.loading || !controller.ready -> LoadingScreen(Modifier.weight(1f).fillMaxWidth())
                 else -> {
                     if (!bookView) {
                         Dial(
                             controller = controller,
                             fontFamily = fontFamily,
-                            fontSize = fontSize,
-                            lineHeight = lineHeight,
-                            characterSpacing = characterSpacing,
+                            fontSize = settings.fontSize.toFloat(),
+                            lineHeight = settings.lineHeight.toFloat(),
+                            characterSpacing = settings.characterSpacing.toFloat(),
                             isPopupActive = isPopupActive,
                             onLookup = onLookup,
                             onDismissPopup = onDismissPopup,
@@ -343,7 +340,7 @@ private fun Dial(
     lineHeight: Float,
     characterSpacing: Float,
     isPopupActive: Boolean,
-    onLookup: (AudiobookLookup) -> Unit,
+    onLookup: (ReaderLookup) -> Unit,
     onDismissPopup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -482,7 +479,7 @@ private fun Dial(
                         if (word.isNotBlank()) {
                             controller.pause()
                             onLookup(
-                                AudiobookLookup(
+                                ReaderLookup(
                                     word,
                                     line.text,
                                     offset,
@@ -490,7 +487,7 @@ private fun Dial(
                                     anchor.top,
                                     anchor.width,
                                     anchor.height,
-                                    controller.sentenceAudioProvider(line),
+                                    audio = controller.sentenceAudioProvider(line),
                                 ),
                             )
                         }
@@ -510,9 +507,6 @@ private fun Dial(
         }
     }
 }
-
-/** Anchor box of the tapped character, in window pixels. */
-private data class Anchor(val left: Float, val top: Float, val width: Float, val height: Float)
 
 /** Text from [offset] to the end of the sentence, as the reader sends it to the dictionary. */
 private fun wordFrom(text: String, offset: Int): String {
@@ -534,7 +528,7 @@ private fun DialLine(
     fog: Float,
     onJump: () -> Unit,
     onBackgroundTap: () -> Unit,
-    onLookupAt: (Int, Anchor) -> Unit,
+    onLookupAt: (Int, androidx.compose.ui.geometry.Rect) -> Unit,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -567,18 +561,8 @@ private fun DialLine(
                     if (active) {
                         detectTapGestures { position ->
                             val result = layout ?: return@detectTapGestures
-                            val offset = result.getOffsetForPosition(position)
-                                .coerceIn(0, (text.length - 1).coerceAtLeast(0))
-                            val box = result.getBoundingBox(offset)
-                            onLookupAt(
-                                offset,
-                                Anchor(
-                                    left = origin.x + box.left,
-                                    top = origin.y + box.top,
-                                    width = box.width,
-                                    height = box.height,
-                                ),
-                            )
+                            val hit = result.glyphAt(position, origin) ?: return@detectTapGestures
+                            onLookupAt(hit.offset, hit.bounds)
                         }
                     }
                 },
@@ -631,10 +615,11 @@ private fun Controls(controller: AudiobookController) {
                 )
                 DropdownMenu(expanded = modesOpen, onDismissRequest = { modesOpen = false }) {
                     PlayMode.entries.forEach { mode ->
-                        DropdownMenuItem(
+                        RadioMenuItem(
+                            isChecked = mode == controller.mode,
                             text = {
                                 Column {
-                                    Text(mode.label, fontWeight = if (mode == controller.mode) FontWeight.Bold else FontWeight.Normal)
+                                    Text(mode.label)
                                     Text(mode.description, style = MaterialTheme.typography.bodySmall)
                                 }
                             },

@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
-import chimahon.novel.audiobook.AudiobookLookup
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.BookStorage
 import chimahon.novel.data.NovelReaderSettings
@@ -137,30 +136,10 @@ open class NovelReaderActivity : ComponentActivity() {
     }
 
     /** Override in subclass to receive text selection events from the reader. */
-    protected open fun onLookupRequested(word: String, sentence: String, x: Float, y: Float, w: Float, h: Float) = Unit
+    protected open fun onLookupRequested(lookup: ReaderLookup) = Unit
 
     /** Override in the app host so interactive OCR follows the configured engine. */
     protected open suspend fun recognizeImage(bitmap: Bitmap, language: OcrLanguage): List<OcrResult> = emptyList()
-
-    /** Override to open a lookup backed by an OCR image for Anki screenshot fields. */
-    protected open fun onImageOcrLookupRequested(
-        word: String,
-        sentence: String,
-        sentenceOffset: Int,
-        x: Float,
-        y: Float,
-        w: Float,
-        h: Float,
-        vertical: Boolean,
-        bitmap: Bitmap,
-    ) = onLookupRequested(word, sentence, x, y, w, h)
-
-    /**
-     * Override in subclass to receive a dictionary lookup from the audiobook dial: the text
-     * from the tapped character to the end of the sentence, the full line, the tapped offset in
-     * the line, and the anchor box in window pixels.
-     */
-    protected open fun onAudiobookLookupRequested(lookup: AudiobookLookup) = Unit
 
     /** Override in subclass to receive the sentence context after onLookupRequested. */
     protected open fun onSentenceReady(sentence: String) = Unit
@@ -244,7 +223,7 @@ open class NovelReaderActivity : ComponentActivity() {
                         setSystemBarsVisibility(visible)
                     },
                     onThemeChanged = { bgColor -> updateSystemBarsTheme(bgColor) },
-                    onLookupRequested = { word, sentence, x, y, w, h -> onLookupRequested(word, sentence, x, y, w, h) },
+                    onLookupRequested = ::onLookupRequested,
                     onSentenceReady = { sentence -> onSentenceReady(sentence) },
                     onDismissPopupRequested = { onDismissPopupRequested() },
                     isPopupActive = isPopupActive,
@@ -256,10 +235,7 @@ open class NovelReaderActivity : ComponentActivity() {
                     settingsNamespace = getSettingsNamespace(),
                     onSelectionRectsReceived = getSelectionRectsCallback(),
                     recognizeImage = { bitmap, language -> recognizeImage(bitmap, language) },
-                    onImageOcrLookupRequested = { word, sentence, sentenceOffset, x, y, w, h, vertical, bitmap ->
-                        onImageOcrLookupRequested(word, sentence, sentenceOffset, x, y, w, h, vertical, bitmap)
-                    },
-                    onAudiobookLookupRequested = ::onAudiobookLookupRequested,
+
                 )
                 PopupOverlay()
             }

@@ -24,7 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
+import chimahon.novel.source.LocalNovelFiles
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.library.service.NovelLibraryPreferences
 import uy.kohesive.injekt.Injekt
@@ -182,7 +182,7 @@ class AudiobookController(
         loadJob = scope.launch {
             val transaction = AudiobookCopy()
             var opening: String? = null
-            loadMutex.lock()
+            LocalNovelFiles.mutationLock.lock()
             try {
                 val candidate = withContext(Dispatchers.IO) {
                     val folder = audiobookFolder(context, bookKey)
@@ -267,7 +267,7 @@ class AudiobookController(
                         }
                     }
                 } finally {
-                    loadMutex.unlock()
+                    LocalNovelFiles.mutationLock.unlock()
                 }
                 if (isActive) loading = false
             }
@@ -572,7 +572,6 @@ class AudiobookController(
     }
 
     companion object {
-        private val loadMutex = Mutex()
         private const val TAIL_MS = 120L
         private const val POLL_MS = 20L
         private const val SEEK_TIMEOUT_MS = 30_000L

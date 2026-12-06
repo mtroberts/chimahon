@@ -13,6 +13,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -24,7 +26,7 @@ import java.util.Locale
 
 internal enum class SentenceAudioInputKind { LOCAL_FILE, CONTENT_URI, REMOTE_HTTP }
 
-internal enum class SentenceAudioInputOrigin { ORIGINAL_VIDEO, PLAYABLE_VIDEO, EXTERNAL_AUDIO }
+internal enum class SentenceAudioInputOrigin { ORIGINAL_VIDEO, PLAYABLE_VIDEO, EXTERNAL_AUDIO, AUDIOBOOK }
 
 internal data class SentenceAudioInputSpec(
     val value: String,
@@ -61,7 +63,11 @@ private val sensitiveQueryPrefixes = setOf("x-amz-", "x-goog-")
 
 internal object SentenceAudioFfmpegArguments {
     fun sentenceAudio(input: SentenceAudioInputSpec, acquired: String, start: Double, end: Double, output: String, tlsCaFile: String? = null) = buildList {
-        addInputOptions(input, tlsCaFile); add("-ss"); add(start.seconds()); add("-i"); add(acquired); add("-map"); add(input.audioStreamIndex?.let { "0:$it" } ?: "0:a:0"); add("-vn"); add("-sn"); add("-dn"); add("-t"); add((end - start).seconds()); add("-c:a"); add("aac"); add("-b:a"); add("128k"); add("-y"); add(output)
+        addInputOptions(input, tlsCaFile); add("-ss"); add(start.seconds()); add("-i"); add(acquired); add("-map"); add(input.audioStreamIndex?.let { "0:$it" } ?: "0:a:0"); add("-vn"); add("-sn"); add("-dn"); add("-t"); add((end - start).seconds()); add("-c:a"); add("aac"); add("-b:a"); add("128k")
+        if (input.origin == SentenceAudioInputOrigin.AUDIOBOOK) {
+            addAll(listOf("-ac", "2", "-f", "adts"))
+        }
+        add("-y"); add(output)
     }.toTypedArray()
     private fun MutableList<String>.addInputOptions(input: SentenceAudioInputSpec, tlsCaFile: String?) {
         if (input.kind == SentenceAudioInputKind.REMOTE_HTTP) { require(!tlsCaFile.isNullOrBlank()); add("-rw_timeout"); add("15000000") }
@@ -190,6 +196,7 @@ internal interface SentenceAudioInputLease : Closeable {
 
 internal fun interface SentenceAudioInputAcquirer {
     suspend fun acquire(input: SentenceAudioInputSpec): SentenceAudioInputLease?
+    suspend fun acquireSeekableCopy(input: SentenceAudioInputSpec): SentenceAudioInputLease? = null
 }
 
 internal class SentenceAudioCaptureService(
@@ -210,6 +217,9 @@ internal class SentenceAudioCaptureService(
             null,
             SentenceAudioDiagnosticStage.REQUEST_VALIDATION,
         )
+        if (input.origin == SentenceAudioInputOrigin.AUDIOBOOK) {
+            return withContext(ioDispatcher) { extract(input, range) }
+        }
         return withTimeoutOrNull(timeoutMillis) {
             withContext(ioDispatcher) {
                 extract(input, range)
@@ -239,12 +249,22 @@ internal class SentenceAudioCaptureService(
             if (retry is AnkiSentenceAudioPreparation.Ready) return retry
         }
 
+        if (input.origin == SentenceAudioInputOrigin.AUDIOBOOK && input.kind == SentenceAudioInputKind.CONTENT_URI) {
+            return executeOnce(input, range, copySource = true)
+        }
         return primary
     }
 
-    private suspend fun executeOnce(input: SentenceAudioInputSpec, range: ClosedFloatingPointRange<Double>): AnkiSentenceAudioPreparation {
-        val lease = inputAcquirer.acquire(input) ?: return unavailable(AnkiSentenceAudioFailure.SOURCE_UNAVAILABLE, input, SentenceAudioDiagnosticStage.AUDIO_EXTRACTION)
-        val output = File(cacheDirectory, "chimahon_sentence_audio_${System.nanoTime()}.m4a")
+    private suspend fun executeOnce(input: SentenceAudioInputSpec, range: ClosedFloatingPointRange<Double>, copySource: Boolean = false): AnkiSentenceAudioPreparation {
+        val lease = try {
+            if (copySource) inputAcquirer.acquireSeekableCopy(input) else inputAcquirer.acquire(input)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return unavailable(AnkiSentenceAudioFailure.SOURCE_UNAVAILABLE, input, SentenceAudioDiagnosticStage.AUDIO_EXTRACTION)
+        val extension = if (input.origin == SentenceAudioInputOrigin.AUDIOBOOK) "aac" else "m4a"
+        val output = File(cacheDirectory, "chimahon_sentence_audio_${System.nanoTime()}.$extension")
         val inputCleanup = NativeCleanup(lease::close)
         val outputCleanup = NativeCleanup(output::delete)
         return try {
@@ -259,7 +279,7 @@ internal class SentenceAudioCaptureService(
             val bytes = try { output.readBytes() } catch (e: Exception) {
                 return unavailable(AnkiSentenceAudioFailure.EXTRACTION_OUTPUT_READ_FAILED, input, SentenceAudioDiagnosticStage.OUTPUT_READ, result, e.javaClass.name)
             }
-            AnkiSentenceAudioPreparation.Ready(AnkiSentenceAudioSource.fromBytes(bytes, "m4a"))
+            AnkiSentenceAudioPreparation.Ready(AnkiSentenceAudioSource.fromBytes(bytes, extension))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -304,6 +324,7 @@ internal class SentenceAudioCaptureService(
             SentenceAudioInputOrigin.ORIGINAL_VIDEO -> AnkiSentenceAudioInputSource.ORIGINAL_VIDEO
             SentenceAudioInputOrigin.PLAYABLE_VIDEO -> AnkiSentenceAudioInputSource.MPV_PLAYABLE_VIDEO
             SentenceAudioInputOrigin.EXTERNAL_AUDIO -> AnkiSentenceAudioInputSource.MPV_EXTERNAL_AUDIO
+            SentenceAudioInputOrigin.AUDIOBOOK -> AnkiSentenceAudioInputSource.AUDIOBOOK
         },
         nativeError = result.nativeDiagnosticText(),
     )
@@ -341,6 +362,32 @@ internal class AndroidSentenceAudioInputAcquirer(
         SentenceAudioInputKind.CONTENT_URI -> acquireContentUri(input.value)
         SentenceAudioInputKind.REMOTE_HTTP -> getCaBundle()?.let { lease(input.value, it.absolutePath) }
         SentenceAudioInputKind.LOCAL_FILE -> lease(input.value)
+    }
+
+    override suspend fun acquireSeekableCopy(input: SentenceAudioInputSpec): SentenceAudioInputLease? {
+        val stream = applicationContext.contentResolver.openInputStream(Uri.parse(input.value)) ?: return null
+        return stream.use { source ->
+            val copy = File.createTempFile("chimahon_sentence_input_", null, applicationContext.cacheDir)
+            try {
+                copy.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                }
+                object : SentenceAudioInputLease {
+                    override val ffmpegValue = copy.absolutePath
+                    override val tlsCaFile: String? = null
+                    override fun close() { copy.delete() }
+                }
+            } catch (error: Throwable) {
+                copy.delete()
+                throw error
+            }
+        }
     }
 
     private fun getCaBundle(): File? = synchronized(caBundleLock) {
