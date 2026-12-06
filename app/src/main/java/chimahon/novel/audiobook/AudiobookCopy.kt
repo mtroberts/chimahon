@@ -8,10 +8,24 @@ import com.hippo.unifile.UniFile
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 
-internal data class AudiobookConflict(val name: String, val subtitle: Boolean, val uri: Uri, val size: Long, val modified: Long) {
-    fun matches(file: UniFile) = file.uri == uri && file.length() == size && file.lastModified() == modified
+internal data class AudiobookConflict(val name: String, val subtitle: Boolean, val uri: Uri, val digest: String)
+
+private suspend fun UniFile.contentDigest(): String {
+    val job = currentCoroutineContext()
+    val digest = MessageDigest.getInstance("SHA-256")
+    openInputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            job.ensureActive()
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return java.util.Base64.getEncoder().encodeToString(digest.digest())
 }
 
 internal class ConfirmAudiobookOverwrite(val files: List<AudiobookConflict>) : Exception()
@@ -24,28 +38,41 @@ private data class CopyTarget(
     val sameFile: UniFile?,
     val existing: UniFile?,
 ) {
-    fun conflict(): AudiobookConflict? {
+    suspend fun conflict(): AudiobookConflict? {
         val file = existing ?: return null
         if (sameFile != null) return null
-        return AudiobookConflict(checkNotNull(file.name), subtitle, file.uri, file.length(), file.lastModified())
+        return AudiobookConflict(checkNotNull(file.name), subtitle, file.uri, file.contentDigest())
     }
 }
 
 internal class AudiobookCopy {
     val created = mutableListOf<UniFile>()
     private val backups = mutableListOf<Pair<UniFile, String>>()
+    private val id = UUID.randomUUID()
+    private var folder: UniFile? = null
+    private var marker: UniFile? = null
     var committed = false
+        private set
 
-    fun backUp(file: UniFile, name: String) {
-        check(file.renameTo(".$name.${UUID.randomUUID()}.backup")) { "Could not preserve $name" }
+    fun commit() {
+        if (backups.isNotEmpty()) {
+            marker = checkNotNull(folder?.createFile(".chimahon-audio-$id.commit"))
+        }
+        committed = true
+    }
+
+    fun backUp(directory: UniFile, file: UniFile, name: String) {
+        folder = directory
+        check(file.renameTo(".$name.$id.backup")) { "Could not preserve $name" }
         backups += file to name
     }
 
     fun finish() {
         if (!committed) created.forEach { runCatching { it.delete() } }
-        backups.forEach { (file, name) ->
-            runCatching { if (committed) file.delete() else file.renameTo(name) }
+        val cleaned = backups.map { (file, name) ->
+            runCatching { if (committed) file.delete() else file.renameTo(name) }.getOrDefault(false)
         }
+        if (cleaned.all { it }) marker?.delete()
     }
 }
 
@@ -56,7 +83,7 @@ internal suspend fun UniFile.copySelection(
     decisions: Map<AudiobookConflict, Boolean>?,
 ): AudiobookState {
     val files = listFiles().orEmpty()
-    val pendingRenames = mutableListOf<() -> Unit>()
+    val pendingRenames = mutableListOf<suspend () -> Unit>()
     fun target(source: String, displayName: String?, subtitle: Boolean): CopyTarget {
         val uri = Uri.parse(source)
         val original = displayName ?: if (subtitle) "Audiobook.srt" else "Audiobook.audio"
@@ -115,8 +142,8 @@ internal suspend fun UniFile.copySelection(
         pendingRenames += rename@{
             if (conflict != null && decisions?.get(conflict) == true) {
                 val current = findFile(conflict.name)
-                check(current != null && conflict.matches(current)) { "${conflict.name} changed. Please select the files again." }
-                transaction.backUp(current, conflict.name)
+                check(current != null && current.uri == conflict.uri && current.contentDigest() == conflict.digest) { "${conflict.name} changed. Please select the files again." }
+                transaction.backUp(this, current, conflict.name)
                 check(output.renameTo(conflict.name)) { "Could not replace ${conflict.name}" }
                 return@rename
             }

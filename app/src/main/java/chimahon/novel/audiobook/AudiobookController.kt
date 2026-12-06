@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.library.service.NovelLibraryPreferences
 import uy.kohesive.injekt.Injekt
@@ -181,13 +182,15 @@ class AudiobookController(
         loadJob = scope.launch {
             val transaction = AudiobookCopy()
             var opening: String? = null
+            loadMutex.lock()
             try {
                 val candidate = withContext(Dispatchers.IO) {
+                    val folder = audiobookFolder(context, bookKey)
                     when {
                         selection == null -> {
                             val rejected = recovery?.rejected.orEmpty()
                             val restoreLinks = recovery?.restoreLinkedFiles == true
-                            audiobookFolder(context, bookKey)?.discover(
+                            folder?.discover(
                                 state,
                                 survivingAudio = restoreLinks && state.audioUri !in rejected && canRead(state.audioUri),
                                 survivingSrt = restoreLinks && state.srtUri !in rejected && canRead(state.srtUri),
@@ -195,7 +198,7 @@ class AudiobookController(
                             )
                         }
                         manual && Injekt.get<NovelLibraryPreferences>().copyAudiobookFiles().get() -> {
-                            val folder = audiobookFolder(context, bookKey) ?: error("Book folder unavailable")
+                            checkNotNull(folder) { "Book folder unavailable" }
                             folder.copySelection(context, selection, transaction, decisions)
                         }
                         else -> selection
@@ -215,6 +218,12 @@ class AudiobookController(
                 }
                 opening = candidate.audioUri
                 val mp = createPlayer(audio)
+                try {
+                    withContext(Dispatchers.IO) { transaction.commit() }
+                } catch (e: Exception) {
+                    mp.release()
+                    throw e
+                }
                 releasePlayer()
                 mp.setOnSeekCompleteListener { finishSeek(it) }
                 mp.setOnCompletionListener { if (it === player) pause() }
@@ -234,7 +243,6 @@ class AudiobookController(
                     state = candidate.copy(lineIndex = activeIndex)
                     persist()
                 }
-                transaction.committed = true
                 draft = null
                 ready = true
             } catch (prompt: ConfirmAudiobookOverwrite) {
@@ -250,10 +258,14 @@ class AudiobookController(
                 }
                 error = "Could not open these files. Choose the audio and SRT again. (${e.message ?: e.javaClass.simpleName})"
             } finally {
-                if (transaction.created.isNotEmpty()) {
-                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                        transaction.finish()
+                try {
+                    if (transaction.created.isNotEmpty()) {
+                        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                            transaction.finish()
+                        }
                     }
+                } finally {
+                    loadMutex.unlock()
                 }
                 if (isActive) loading = false
             }
@@ -544,6 +556,7 @@ class AudiobookController(
     }
 
     companion object {
+        private val loadMutex = Mutex()
         private const val TAIL_MS = 120L
         private const val POLL_MS = 20L
         private const val SEEK_TIMEOUT_MS = 30_000L
