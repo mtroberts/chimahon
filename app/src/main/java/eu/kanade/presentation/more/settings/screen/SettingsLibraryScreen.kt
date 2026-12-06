@@ -94,8 +94,8 @@ object SettingsLibraryScreen : SearchableSettings {
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.SwitchPreference(
                         preference = remember { Injekt.get<NovelLibraryPreferences>() }.copyAudiobookFiles(),
-                        title = "Copy audiobook files into Local novels",
-                        subtitle = "Save selected audio and subtitles alongside the book and use the copies for playback.",
+                        title = stringResource(MR.strings.pref_copy_novel_audiobook),
+                        subtitle = stringResource(MR.strings.pref_copy_novel_audiobook_summary),
                     ),
                 ),
             ),

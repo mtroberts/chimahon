@@ -591,6 +591,8 @@
 
     <string name="default_category">Default category</string>
     <string name="default_anime_category">Default anime category</string>
+    <string name="pref_copy_novel_audiobook">Copy audiobook files into Local novels</string>
+    <string name="pref_copy_novel_audiobook_summary">Save selected audio and subtitles alongside the book and use the copies for playback.</string>
     <string name="default_novel_category">Default novel category</string>
     <string name="default_category_summary">Always ask</string>
     <string name="categorized_display_settings">Per-category settings for sort</string>

@@ -145,8 +145,7 @@ object BookImporter {
 
             Log.d(TAG, "Import folder: ${bookDir.absolutePath} ($title | $author)")
 
-            // Reimports replace files; resume/history/stats live in the DB,
-            // never in sidecars — nothing to preserve here.
+            // Replace the extracted EPUB while retaining user-supplied audio and subtitles.
             if (bookDir.exists()) {
                 bookDir.listFiles()?.filterNot { it.isFile && isAudiobookFile(it.name) }?.forEach { it.deleteRecursively() }
             }

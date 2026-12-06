@@ -50,7 +50,6 @@ class ConsolidateNovelHomes(
 
     private suspend fun consolidate(): Boolean {
         val publicUni = LocalNovelFiles.publicRootUni(app) ?: return false
-        val publicFileRoot = LocalNovelFiles.publicRoot(app)
         var failed = false
         // Slots claimed this run: two rows sharing a sanitized title must
         // not overwrite each other's epub; the loser takes a suffix.
@@ -59,7 +58,7 @@ class ConsolidateNovelHomes(
             novelRepository.getNovelsBySourceId(Novel.LOCAL_SOURCE_ID)
         }.getOrNull().orEmpty()
         for (novel in locals) {
-            runCatching { consolidateNovel(novel, publicUni, publicFileRoot, claimedSlots) }
+            runCatching { consolidateNovel(novel, publicUni, claimedSlots) }
                 .onFailure {
                     failed = true
                     logcat(LogPriority.WARN, it) { "Novel consolidation failed for novel ${novel.id}" }
@@ -78,7 +77,6 @@ class ConsolidateNovelHomes(
     private suspend fun consolidateNovel(
         novel: Novel,
         publicUni: UniFile,
-        publicFileRoot: File?,
         claimedSlots: MutableSet<String>,
     ) {
         val title = novel.title.takeIf { it.isNotBlank() } ?: return
@@ -91,10 +89,10 @@ class ConsolidateNovelHomes(
 
         if (publicHasEpub) {
             // Home, possibly untidy: prune an extracted tree down to the epub.
-            pruneToEpubOnly(publicDir!!, publicFileRoot, slot)
+            LocalNovelFiles.pruneUniDirToEpubs(publicDir!!)
             repointRow(novel, folder, slot)
             refreshCover(novel, slot)
-            deletePrivateTree(folder, slot)
+            deletePrivateTree(folder)
             return
         }
 
@@ -112,7 +110,7 @@ class ConsolidateNovelHomes(
             }
             repointRow(novel, folder, slot)
             refreshCover(novel, slot)
-            deletePrivateTree(folder, slot)
+            deletePrivateTree(folder)
             return
         }
 
@@ -129,28 +127,12 @@ class ConsolidateNovelHomes(
             ?: return logSkip(slot, "cannot create top-up slot")
         if (!slotUni.isDirectory) return logSkip(slot, "slot is not a directory")
         repointRow(novel, folder, slot)
-        if (folder != null && folder != slot) deletePrivateTree(folder, slot)
+        if (folder != null && folder != slot) deletePrivateTree(folder)
     }
 
     private fun uniDirHasEpub(dir: UniFile): Boolean =
         runCatching { dir.listFiles() }.getOrNull()
             ?.any { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true } == true
-
-    private fun pruneToEpubOnly(publicDir: UniFile, publicFileRoot: File?, slot: String) {
-        // File scheme: plain deletes, keep top-level epubs.
-        if (publicFileRoot != null) {
-            val fileDir = File(publicFileRoot, slot)
-            if (fileDir.isDirectory) {
-                fileDir.listFiles()
-                    ?.filterNot { it.isFile && (it.extension.equals("epub", true) || isAudiobookFile(it.name)) }
-                    ?.forEach { runCatching { if (it.isDirectory) it.deleteRecursively() else it.delete() } }
-                return
-            }
-        }
-        runCatching { publicDir.listFiles() }.getOrNull()
-            ?.filterNot { it.isFile && (it.name?.endsWith(".epub", true) == true || isAudiobookFile(it.name)) }
-            ?.forEach { runCatching { it.delete() } }
-    }
 
     private fun findBundledEpub(privateDir: File): File? =
         privateDir.listFiles()
@@ -216,17 +198,15 @@ class ConsolidateNovelHomes(
         }
     }
 
-    private fun deletePrivateTree(folder: String?, slot: String) {
+    private fun deletePrivateTree(folder: String?) {
         // Only delete a dir this row demonstrably owned (its recorded
         // folder). Same-name leftovers without linkage are left alone.
         if (folder == null) return
-        if (folder == slot) {
-            val priv = File(BookStorage.getBooksDirectory(app), slot)
-            if (priv.isDirectory && priv.listFiles()?.none { isAudiobookFile(it.name) } == true) runCatching { priv.deleteRecursively() }
-            return
-        }
         val priv = File(BookStorage.getBooksDirectory(app), folder)
-        if (priv.isDirectory && priv.listFiles()?.none { isAudiobookFile(it.name) } == true) runCatching { priv.deleteRecursively() }
+        // Existing manual selections can still point into a legacy private folder.
+        if (priv.isDirectory && priv.listFiles()?.none { isAudiobookFile(it.name) } == true) {
+            runCatching { priv.deleteRecursively() }
+        }
     }
 
     private fun logSkip(slot: String, reason: String) {

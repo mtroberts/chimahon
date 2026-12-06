@@ -18,7 +18,7 @@ import java.io.File
  *
  * SAF (manga/anime parity): the storage base is a document tree that often
  * has no raw file path, so every File-based lookup has a UniFile twin.
- * Public books are `.epub`-only; extraction always lives in the private
+ * Public book folders hold the EPUB and optional audiobook files. Extraction lives in the private
  * cache (see [ensureExtracted]), so the whole File-based engine (parser,
  * reader, downloads) keeps working unchanged on any scheme. Cache dirs are
  * named by stableId, keeping DB/URL identity intact.
@@ -51,8 +51,8 @@ object LocalNovelFiles {
         File(extractedCacheDir(context, stableId), EXTRACT_MARKER).isFile
 
     /**
-     * The book's top-level `.epub` in the public tree, any scheme. Public
-     * books are epub-only; extraction always lives in the private cache, so
+     * The book's top-level `.epub` in the public tree, any scheme.
+     * Extraction always lives in the private cache, so
      * even file-scheme books extract from here.
      */
     fun findSourceEpub(context: Context, stableId: String): UniFile? {
@@ -79,8 +79,7 @@ object LocalNovelFiles {
     }
 
     /**
-     * Deletes everything inside a document-tree book dir except top-level
-     * `.epub` files. Best-effort per entry; true when anything was removed.
+     * Removes extracted content while preserving top-level EPUB and audiobook files. Best-effort per entry; true when anything was removed.
      */
     fun pruneUniDirToEpubs(dir: UniFile): Boolean = runCatching {
         var pruned = false
