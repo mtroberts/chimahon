@@ -95,31 +95,12 @@ object BookImporter {
                 val uniDir = chimahon.novel.source.LocalNovelFiles.uniqueTitleDirUni(
                     targetRootUni, title,
                 ) ?: return@withContext ImportResult(error = "Could not create book folder")
-                // Reimports replace files (DB carries resume/history/stats).
-                runCatching { uniDir.listFiles() }.getOrNull()
-                    ?.filterNot { it.isFile && isAudiobookFile(it.name) }
-                    ?.forEach { runCatching { it.delete() } }
-                val epubName = "${uniDir.name ?: title}.epub"
-                val epubOk = runCatching {
-                    val epubOut = uniDir.createFile(epubName)
-                        ?: error("createFile returned null")
-                    workFile.inputStream().use { input ->
-                        epubOut.openOutputStream()?.use { output -> input.copyTo(output) }
-                            ?: error("openOutputStream returned null")
-                    }
-                    uniDir.findFile(epubName) != null
-                }.getOrDefault(false)
-                workFile.delete()
-                workDir.deleteRecursively()
-                tempFile = null
-                tempExtractDir = null
-                // Never report success on an empty dir — that phantom is
-                // exactly the "nothing happened" confusion.
-                if (!epubOk) {
-                    if (uniDir.listFiles()?.isEmpty() == true) runCatching { uniDir.delete() }
-                    return@withContext ImportResult(error = "Could not write EPUB file")
-                }
                 val dirName = uniDir.name ?: title
+                replacePublicEpub(context, uniDir, dirName, workFile)
+                // A reimport replaces extracted content and earlier EPUB editions.
+                uniDir.listFiles()?.filterNot {
+                    it.name == "$dirName.epub" || (it.isFile && isAudiobookFile(it.name))
+                }?.forEach { runCatching { it.delete() } }
                 return@withContext ImportResult(
                     metadata = BookMetadata(
                         id = dirName,
@@ -198,37 +179,10 @@ object BookImporter {
         targetRoot: File?,
         publicRoot: com.hippo.unifile.UniFile?,
     ): ImportResult {
-        val transaction = java.util.UUID.randomUUID().toString()
         if (publicRoot != null) {
             val directory = publicRoot.findFile(id)?.takeIf { it.isDirectory }
                 ?: publicRoot.createDirectory(id) ?: error("Could not create book folder")
-            val name = "$id.epub"
-            val staged = directory.createFile("$transaction.part") ?: error("Could not stage book")
-            val previous = directory.findFile(name)
-            var backedUp = false
-            var committed = false
-            try {
-                epub.inputStream().use { input ->
-                    staged.openOutputStream()?.use { output -> input.copyTo(output) }
-                        ?: error("Could not write EPUB")
-                }
-                check(staged.length() == epub.length()) { "Incomplete EPUB copy" }
-                if (previous != null) {
-                    check(previous.renameTo("$transaction.backup")) { "Could not preserve previous EPUB" }
-                    backedUp = true
-                }
-                check(staged.renameTo(name)) { "Could not finish EPUB import" }
-                committed = true
-                if (backedUp) previous?.delete()
-                // Source timestamps can have low resolution; force a fresh extraction after replacement.
-                File(chimahon.novel.source.LocalNovelFiles.extractedCacheDir(context, id), ".staged").delete()
-            } catch (error: Throwable) {
-                if (!committed && backedUp) previous?.renameTo(name)
-                throw error
-            } finally {
-                // After rename, the UniFile points to the final EPUB; delete only a remaining staging file.
-                directory.findFile("$transaction.part")?.delete()
-            }
+            replacePublicEpub(context, directory, id, epub)
         } else {
             val root = targetRoot ?: BookStorage.getBooksDirectory(context).apply { mkdirs() }
             val destination = File(root, id)
@@ -240,7 +194,38 @@ object BookImporter {
         ))
     }
 
-    private fun replaceLocalBook(destination: File, extracted: File, epub: File) {
+    private fun replacePublicEpub(context: Context, directory: com.hippo.unifile.UniFile, id: String, epub: File) {
+        val transaction = java.util.UUID.randomUUID()
+        val name = "$id.epub"
+        val staged = directory.createFile("$transaction.part") ?: error("Could not stage book")
+        val previous = directory.findFile(name)
+        var backedUp = false
+        var committed = false
+        try {
+            epub.inputStream().use { input ->
+                staged.openOutputStream()?.use { output -> input.copyTo(output) }
+                    ?: error("Could not write EPUB")
+            }
+            check(staged.length() == epub.length()) { "Incomplete EPUB copy" }
+            if (previous != null) {
+                check(previous.renameTo("$transaction.backup")) { "Could not preserve previous EPUB" }
+                backedUp = true
+            }
+            check(staged.renameTo(name)) { "Could not finish EPUB import" }
+            committed = true
+            if (backedUp) previous?.delete()
+            // Source timestamps can have low resolution; force a fresh extraction after replacement.
+            File(chimahon.novel.source.LocalNovelFiles.extractedCacheDir(context, id), ".staged").delete()
+        } catch (error: Throwable) {
+            if (!committed && backedUp) previous?.renameTo(name)
+            throw error
+        } finally {
+            // After rename, the UniFile points to the final EPUB; delete only a remaining staging file.
+            directory.findFile("$transaction.part")?.delete()
+        }
+    }
+
+    internal fun replaceLocalBook(destination: File, extracted: File, epub: File) {
         val transaction = java.util.UUID.randomUUID()
         val root = destination.parentFile
         val id = destination.name
