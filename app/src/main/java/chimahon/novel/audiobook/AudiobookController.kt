@@ -206,8 +206,8 @@ class AudiobookController(
                     }
                 }
                 if (candidate == null) {
+                    if (!recovery?.rejected.isNullOrEmpty()) error = "Could not open the audio or subtitles."
                     draft = state
-                    error = "Choose an audio file and SRT, or add the missing file to the book folder."
                     return@launch
                 }
                 opening = candidate.srtUri
@@ -259,7 +259,7 @@ class AudiobookController(
                     load(null, recovery = Recovery(recovery?.rejected.orEmpty() + failed, restoreLinks))
                     return@launch
                 }
-                error = "Could not open these files. Choose the audio and SRT again. (${e.message ?: e.javaClass.simpleName})"
+                error = "Could not open audiobook. ${e.localizedMessage.orEmpty()}"
             } finally {
                 try {
                     if (transaction.created.isNotEmpty()) {

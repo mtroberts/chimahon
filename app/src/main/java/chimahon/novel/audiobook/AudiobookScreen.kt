@@ -14,24 +14,35 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -41,10 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,17 +89,19 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import chimahon.novel.ui.reader.ReaderLookup
 import chimahon.novel.ui.reader.ReaderSettings
-import eu.kanade.presentation.components.RadioMenuItem
+import eu.kanade.presentation.components.AdaptiveSheet
 import eu.kanade.presentation.components.glyphAt
+import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.HeadingItem
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import java.io.File
-import kotlin.math.abs
 
 /**
  * Bookkeeping for the list alignment, kept out of Compose state on purpose.
@@ -132,7 +142,8 @@ fun AudiobookScreen(
     val controller = remember(bookKey) { AudiobookController(context, bookKey, scope) }
     val bookView = controller.state.readAlong
     var menuOpen by remember { mutableStateOf(false) }
-    val compact = bookView && controller.ready && controller.draft == null && controller.error == null
+    val playingView = controller.ready && controller.draft == null && controller.error == null && !controller.loading
+    val compact = bookView && playingView
     val activeCue = controller.lines.getOrNull(controller.activeIndex)
     LaunchedEffect(compact, activeCue, controller.lines) {
         val index = controller.activeIndex
@@ -204,24 +215,50 @@ fun AudiobookScreen(
         Column(
             modifier = Modifier.fillMaxWidth()
                 .then(if (compact) Modifier else Modifier.fillMaxSize().statusBarsPadding())
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .navigationBarsPadding(),
         ) {
+            when {
+                !controller.loading && (controller.draft != null || controller.error != null) -> SetupPane(
+                    controller = controller,
+                    modifier = Modifier.weight(1f),
+                )
+                controller.loading || !controller.ready -> LoadingScreen(Modifier.weight(1f).fillMaxWidth())
+                !bookView -> Dial(
+                    controller = controller,
+                    fontFamily = fontFamily,
+                    fontSize = settings.fontSize.toFloat(),
+                    lineHeight = settings.lineHeight.toFloat(),
+                    characterSpacing = settings.characterSpacing.toFloat(),
+                    isPopupActive = isPopupActive,
+                    onLookup = onLookup,
+                    onDismissPopup = onDismissPopup,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onClose) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to book")
                 }
-                Text(
-                    text = title,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                if (playingView) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        PlaybackMode(controller)
+                    }
+                } else {
+                    Text(
+                        text = title,
+                        modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
                 Box {
                     IconButton(onClick = { menuOpen = true }, enabled = !controller.loading) {
                         Icon(Icons.Filled.MoreVert, contentDescription = "Audiobook options")
@@ -238,41 +275,7 @@ fun AudiobookScreen(
                     }
                 }
             }
-            if (controller.ready && controller.draft == null && controller.error == null) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    listOf("Read along", "Transcript").forEachIndexed { index, label ->
-                        SegmentedButton(
-                            selected = bookView == (index == 0),
-                            onClick = { controller.setReadAlong(index == 0) },
-                            shape = SegmentedButtonDefaults.itemShape(index, 2),
-                        ) { Text(label) }
-                    }
-                }
-            }
-
-            when {
-                !controller.loading && (controller.draft != null || controller.error != null) -> SetupPane(
-                    controller = controller,
-                    modifier = Modifier.weight(1f),
-                )
-                controller.loading || !controller.ready -> LoadingScreen(Modifier.weight(1f).fillMaxWidth())
-                else -> {
-                    if (!bookView) {
-                        Dial(
-                            controller = controller,
-                            fontFamily = fontFamily,
-                            fontSize = settings.fontSize.toFloat(),
-                            lineHeight = settings.lineHeight.toFloat(),
-                            characterSpacing = settings.characterSpacing.toFloat(),
-                            isPopupActive = isPopupActive,
-                            onLookup = onLookup,
-                            onDismissPopup = onDismissPopup,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Controls(controller = controller)
-                }
-            }
+            if (playingView) Controls(controller)
         }
     }
 }
@@ -288,44 +291,40 @@ private fun SetupPane(controller: AudiobookController, modifier: Modifier = Modi
         if (uri != null) controller.setSrt(uri)
     }
 
+    val files = controller.draft ?: controller.state
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Audiobook", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Choose the audiobook and its SRT subtitles. Your place is saved for this book.",
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyMedium,
+        TextPreferenceWidget(
+            title = "Choose audio",
+            subtitle = files.audioName,
+            icon = Icons.Outlined.AudioFile,
+            onPreferenceClick = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
         )
-
+        TextPreferenceWidget(
+            title = "Choose SRT",
+            subtitle = files.srtName,
+            icon = Icons.Outlined.Subtitles,
+            onPreferenceClick = { srtPicker.launch(arrayOf("*/*")) },
+        )
         controller.error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+            Text(
+                it,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-
-        Button(
-            onClick = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text((controller.draft ?: controller.state).audioName?.let { "Audio: $it" } ?: "Choose audio")
-        }
-        Button(
-            onClick = { srtPicker.launch(arrayOf("*/*")) },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text((controller.draft ?: controller.state).srtName?.let { "SRT: $it" } ?: "Choose SRT")
-        }
-
-        val files = controller.draft ?: controller.state
-        Button(
-            enabled = files.audioUri != null && files.srtUri != null,
-            onClick = controller::applyFiles,
-        ) { Text("Open audiobook") }
-        if (controller.ready) {
-            OutlinedButton(onClick = controller::cancelChanges) { Text(stringResource(MR.strings.action_cancel)) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (controller.ready) {
+                TextButton(onClick = controller::cancelChanges) { Text(stringResource(MR.strings.action_cancel)) }
+            }
+            Button(
+                enabled = files.audioUri != null && files.srtUri != null,
+                onClick = controller::applyFiles,
+            ) { Text("Open audiobook") }
         }
     }
 }
@@ -577,103 +576,96 @@ private fun Controls(controller: AudiobookController) {
     val total = controller.lines.size
     val active = controller.activeIndex
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        LinearProgressIndicator(
-            progress = { if (total > 0) (active + 1f) / total else 0f },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp),
-        )
-        Text(
-            text = "${active + 1} / $total",
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.labelMedium,
-        )
-
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            var modesOpen by remember { mutableStateOf(false) }
-            Box {
-                Text(
-                    controller.mode.label,
-                    modifier = Modifier.combinedClickable(
-                        onClick = { modesOpen = true },
-                        onLongClick = { modesOpen = true },
-                    ).padding(horizontal = 8.dp, vertical = 16.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                DropdownMenu(expanded = modesOpen, onDismissRequest = { modesOpen = false }) {
-                    PlayMode.entries.forEach { mode ->
-                        RadioMenuItem(
-                            isChecked = mode == controller.mode,
-                            text = {
-                                Column {
-                                    Text(mode.label)
-                                    Text(mode.description, style = MaterialTheme.typography.bodySmall)
-                                }
-                            },
-                            onClick = {
-                                controller.setMode(mode)
-                                modesOpen = false
-                            },
-                        )
-                    }
+            LinearProgressIndicator(
+                progress = { (active + 1f) / total.coerceAtLeast(1) },
+                modifier = Modifier.weight(1f),
+            )
+            Text("${active + 1} / $total", style = MaterialTheme.typography.labelSmall)
+        }
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                val readAlong = controller.state.readAlong
+                IconButton(onClick = { controller.setReadAlong(!readAlong) }) {
+                    Icon(
+                        if (readAlong) Icons.Outlined.Subtitles else Icons.Outlined.MenuBook,
+                        contentDescription = if (readAlong) "Switch to transcript" else "Switch to read along",
+                    )
                 }
             }
-
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { controller.step(-1) },
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         Icons.Filled.SkipPrevious,
                         contentDescription = "Previous cue",
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
                 FilledIconButton(
                     onClick = { controller.togglePlay() },
-                    modifier = Modifier.size(72.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
-                        modifier = Modifier.size(42.dp),
+                        modifier = Modifier.size(28.dp),
                         imageVector = if (controller.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (controller.isPlaying) stringResource(MR.strings.action_pause) else "Play cue",
                     )
                 }
                 IconButton(
                     onClick = { controller.step(1) },
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         Icons.Filled.SkipNext,
                         contentDescription = "Next cue",
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
 
-            TextButton(
-                onClick = { controller.cycleSpeed() },
-                modifier = Modifier.height(56.dp),
-                contentPadding = PaddingValues(horizontal = 6.dp),
-            ) {
-                Text(
-                    "${controller.state.speed}x",
-                    style = MaterialTheme.typography.titleMedium,
-                )
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                TextButton(onClick = controller::cycleSpeed) { Text("${controller.state.speed}×") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackMode(controller: AudiobookController) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .combinedClickable(onClick = { open = true }, onLongClick = { open = true })
+            .padding(horizontal = 12.dp)
+            .height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(controller.mode.label, style = MaterialTheme.typography.labelLarge)
+        Icon(Icons.Filled.ExpandMore, contentDescription = null)
+    }
+    if (open) {
+        AdaptiveSheet(onDismissRequest = { open = false }) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+                HeadingItem("Playback mode")
+                PlayMode.entries.forEach { mode ->
+                    TextPreferenceWidget(
+                        title = mode.label,
+                        subtitle = mode.description,
+                        widget = { RadioButton(selected = mode == controller.mode, onClick = null) },
+                        onPreferenceClick = {
+                            controller.setMode(mode)
+                            open = false
+                        },
+                    )
+                }
             }
         }
     }
