@@ -641,20 +641,20 @@ private fun Controls(controller: AudiobookController) {
 @Composable
 private fun ReadingView(controller: AudiobookController) {
     var open by remember { mutableStateOf(false) }
-    val bookText = controller.state.readAlong
+    val bookView = controller.state.readAlong
     TextButton(onClick = { open = true }) {
-        Text(if (bookText) "Book text" else "Subtitles")
+        Text(if (bookView) "Book view" else "Subtitle view")
         Icon(Icons.Filled.ExpandMore, contentDescription = null)
     }
     if (open) {
         AdaptiveSheet(onDismissRequest = { open = false }) {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(vertical = 8.dp)) {
                 HeadingItem("Reading view")
-                ReadingOption("Book text", "Follow the narration on the ebook page.", bookText) {
+                ReadingOption("Book view", "Follow the narration on the ebook page.", bookView) {
                     controller.setReadAlong(true)
                     open = false
                 }
-                ReadingOption("Subtitles", "Browse the timed lines from the SRT file.", !bookText) {
+                ReadingOption("Subtitle view", "Browse the timed lines from the SRT file.", !bookView) {
                     controller.setReadAlong(false)
                     open = false
                 }
