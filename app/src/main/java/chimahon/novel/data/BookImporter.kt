@@ -1,6 +1,7 @@
 package chimahon.novel.data
 
 import chimahon.novel.audiobook.isAudiobookFile
+import chimahon.novel.audiobook.sameAudiobookContent
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -145,31 +146,7 @@ object BookImporter {
 
             Log.d(TAG, "Import folder: ${bookDir.absolutePath} ($title | $author)")
 
-            // Replace the extracted EPUB while retaining user-supplied audio and subtitles.
-            if (bookDir.exists()) {
-                bookDir.listFiles()?.filterNot { it.isFile && isAudiobookFile(it.name) }?.forEach { it.deleteRecursively() }
-            }
-            // renameTo fails silently (returns false) across filesystems —
-            // fall back to copy, and never report success on an empty dir.
-            val moved = workDir.renameTo(bookDir) || runCatching {
-                workDir.copyRecursively(bookDir, overwrite = false)
-                workDir.deleteRecursively()
-                true
-            }.getOrDefault(false)
-            if (!moved || !BookStorage.hasImportedBookContent(bookDir)) {
-                runCatching { bookDir.listFiles()?.filterNot { it.isFile && isAudiobookFile(it.name) }?.forEach { it.deleteRecursively() } }
-                return@withContext ImportResult(error = "Could not write book files")
-            }
-
-            // Keep the original EPUB next to the extraction, named after the novel.
-            runCatching {
-                workFile.copyTo(File(bookDir, "${bookDir.name}.epub"), overwrite = true)
-            }
-
-            workFile.delete()
-            // workDir moved above; null the vars so `finally` skips them.
-            tempFile = null
-            tempExtractDir = null
+            replaceLocalBook(bookDir, workDir, workFile)
 
             Log.d(TAG, "Extracted to: ${bookDir.absolutePath}")
             val extractedFiles = bookDir.walkTopDown().take(20).map { it.relativeTo(bookDir).path }.toList()
@@ -255,33 +232,50 @@ object BookImporter {
         } else {
             val root = targetRoot ?: BookStorage.getBooksDirectory(context).apply { mkdirs() }
             val destination = File(root, id)
-            val staged = File(root, ".$id.$transaction.part")
-            val backup = File(root, ".$id.$transaction.backup")
-            var backedUp = false
-            var committed = false
-            try {
-                extracted.copyRecursively(staged, overwrite = false)
-                destination.listFiles()?.filter { it.isFile && isAudiobookFile(it.name) }?.forEach {
-                    it.copyTo(File(staged, it.name))
-                }
-                epub.copyTo(File(staged, "$id.epub"))
-                check(BookStorage.hasImportedBookContent(staged)) { "Incomplete extracted EPUB" }
-                if (destination.exists()) {
-                    check(destination.renameTo(backup)) { "Could not preserve previous book" }
-                    backedUp = true
-                }
-                check(staged.renameTo(destination)) { "Could not finish EPUB import" }
-                committed = true
-            } finally {
-                staged.deleteRecursively()
-                if (!committed && backedUp) backup.renameTo(destination)
-                if (committed) backup.deleteRecursively()
-            }
+            replaceLocalBook(destination, extracted, epub)
         }
         return ImportResult(metadata = BookMetadata(
             id = id, title = title, author = author, folder = id,
             hash = id, lang = language, categoryIds = categories,
         ))
+    }
+
+    private fun replaceLocalBook(destination: File, extracted: File, epub: File) {
+        val transaction = java.util.UUID.randomUUID()
+        val root = destination.parentFile
+        val id = destination.name
+        val staged = File(root, ".$id.$transaction.part")
+        val backup = File(root, ".$id.$transaction.backup")
+        var backedUp = false
+        var committed = false
+        try {
+            if (!extracted.renameTo(staged)) extracted.copyRecursively(staged, overwrite = false)
+            destination.listFiles()?.filter { it.isFile && isAudiobookFile(it.name) }?.forEach {
+                val target = File(staged, it.name)
+                if (target.exists()) {
+                    val identical = it.length() == target.length() && it.inputStream().use { existing ->
+                        target.inputStream().use { incoming -> sameAudiobookContent(existing, incoming) }
+                    }
+                    check(identical) {
+                        "EPUB content conflicts with the existing audiobook file ${it.name}"
+                    }
+                } else {
+                    it.copyTo(target)
+                }
+            }
+            epub.copyTo(File(staged, "$id.epub"))
+            check(BookStorage.hasImportedBookContent(staged)) { "Incomplete extracted EPUB" }
+            if (destination.exists()) {
+                check(destination.renameTo(backup)) { "Could not preserve previous book" }
+                backedUp = true
+            }
+            check(staged.renameTo(destination)) { "Could not finish EPUB import" }
+            committed = true
+        } finally {
+            staged.deleteRecursively()
+            if (!committed && backedUp) backup.renameTo(destination)
+            if (committed) backup.deleteRecursively()
+        }
     }
 
     /**

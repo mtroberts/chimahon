@@ -28,6 +28,7 @@ import logcat.LogPriority
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.library.service.NovelLibraryPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
@@ -49,6 +50,8 @@ object SettingsReaderScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val readerPref = remember { Injekt.get<ReaderPreferences>() }
+        val novelPreferences = remember { Injekt.get<NovelLibraryPreferences>() }
+        val audiobooksEnabled by novelPreferences.audiobooksEnabled().collectAsState()
         // SY -->
         val forceHorizontalSeekbar by readerPref.forceHorizontalSeekbar().collectAsState()
         // SY <--
@@ -110,6 +113,22 @@ object SettingsReaderScreen : SearchableSettings {
                 title = stringResource(MR.strings.pref_page_transitions),
             ),
             SY <-- */
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.pref_novel_audiobooks),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = novelPreferences.audiobooksEnabled(),
+                        title = stringResource(MR.strings.pref_enable_novel_audiobooks),
+                        subtitle = stringResource(MR.strings.pref_enable_novel_audiobooks_summary),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        enabled = audiobooksEnabled,
+                        preference = novelPreferences.copyAudiobookFiles(),
+                        title = stringResource(MR.strings.pref_copy_novel_audiobook),
+                        subtitle = stringResource(MR.strings.pref_copy_novel_audiobook_summary),
+                    ),
+                ),
+            ),
             getDisplayGroup(readerPreferences = readerPref),
             getEInkGroup(readerPreferences = readerPref),
             getReadingGroup(readerPreferences = readerPref),

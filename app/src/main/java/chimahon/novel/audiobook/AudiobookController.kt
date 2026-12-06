@@ -154,17 +154,29 @@ class AudiobookController(
 
     fun useFolder() = load(null)
 
-    private fun load(selection: AudiobookState?, manual: Boolean = false) {
+    private data class Recovery(val candidate: AudiobookState, val rejected: Set<String>, val failed: String)
+
+    private fun load(selection: AudiobookState?, manual: Boolean = false, recovery: Recovery? = null) {
         pause()
         loading = true
         error = null
         loadJob?.cancel()
         loadJob = scope.launch {
             val created = mutableListOf<UniFile>()
+            var attempted = selection
+            var opening: String? = null
             try {
                 val candidate = withContext(Dispatchers.IO) {
                     when {
-                        selection == null -> audiobookFolder(context, bookKey)?.discover(state)
+                        selection == null -> {
+                            val previous = recovery?.candidate ?: state
+                            audiobookFolder(context, bookKey)?.discover(
+                                previous,
+                                survivingAudio = recovery != null && recovery.failed == previous.srtUri && canRead(previous.audioUri),
+                                survivingSrt = recovery != null && recovery.failed == previous.audioUri,
+                                rejected = recovery?.rejected.orEmpty(),
+                            )
+                        }
                         manual && Injekt.get<NovelLibraryPreferences>().copyAudiobookFiles().get() -> {
                             val folder = audiobookFolder(context, bookKey) ?: error("Book folder unavailable")
                             folder.copySelection(context, selection, created)
@@ -174,15 +186,18 @@ class AudiobookController(
                 }
                 if (candidate == null) {
                     draft = state
-                    error = "No unique audio and SRT pair found in the book folder."
+                    error = "Choose an audio file and SRT, or add the missing file to the book folder."
                     return@launch
                 }
+                attempted = candidate
+                opening = candidate.srtUri
                 val audio = Uri.parse(candidate.audioUri)
                 val srt = Uri.parse(candidate.srtUri)
                 val parsed = withContext(Dispatchers.IO) { SrtParser.parse(readText(srt)) }
                 if (parsed.isEmpty()) {
                     error("No timed cues found in this SRT.")
                 }
+                opening = candidate.audioUri
                 val mp = createPlayer(audio)
                 releasePlayer()
                 mp.setOnSeekCompleteListener { finishSeek(it) }
@@ -194,7 +209,8 @@ class AudiobookController(
                 player = mp
                 appliedSpeed = 1f
                 lines = parsed
-                val changed = candidate.srtUri != state.srtUri || candidate.audioUri != state.audioUri
+                val chosen = selection ?: candidate
+                val changed = chosen.srtUri != state.srtUri || chosen.audioUri != state.audioUri
                 activeIndex = if (changed) 0 else activeIndex.coerceIn(0, parsed.lastIndex)
                 if (manual || selection == null) {
                     keepAccess(audio)
@@ -208,8 +224,10 @@ class AudiobookController(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (selection != null && !manual && draft == null) {
-                    useFolder()
+                val failed = opening
+                val pair = attempted
+                if (!manual && pair != null && failed != null && failed !in recovery?.rejected.orEmpty()) {
+                    load(null, recovery = Recovery(pair, recovery?.rejected.orEmpty() + failed, failed))
                     return@launch
                 }
                 error = "Could not open these files. Choose the audio and SRT again. (${e.message ?: e.javaClass.simpleName})"
@@ -223,6 +241,10 @@ class AudiobookController(
             }
         }
     }
+
+    private fun canRead(value: String?): Boolean = value != null && runCatching {
+        context.contentResolver.openInputStream(Uri.parse(value))?.use { true } == true
+    }.getOrDefault(false)
 
     private fun readText(uri: Uri): String {
         return context.contentResolver.openInputStream(uri)?.use(SrtParser::readText)

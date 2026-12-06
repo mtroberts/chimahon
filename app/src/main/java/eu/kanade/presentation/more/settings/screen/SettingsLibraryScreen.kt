@@ -89,16 +89,6 @@ object SettingsLibraryScreen : SearchableSettings {
                 libraryPreferences = libraryPreferences,
                 novelLibraryPreferences = remember { Injekt.get<NovelLibraryPreferences>() },
             ),
-            Preference.PreferenceGroup(
-                title = stringResource(MR.strings.label_novels),
-                preferenceItems = persistentListOf(
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = remember { Injekt.get<NovelLibraryPreferences>() }.copyAudiobookFiles(),
-                        title = stringResource(MR.strings.pref_copy_novel_audiobook),
-                        subtitle = stringResource(MR.strings.pref_copy_novel_audiobook_summary),
-                    ),
-                ),
-            ),
             getGlobalUpdateGroup(allCategories, allAnimeCategories, allNovelCategories, libraryPreferences),
             getSeasonBehaviorGroup(libraryPreferences),
             getBehaviorGroup(libraryPreferences),

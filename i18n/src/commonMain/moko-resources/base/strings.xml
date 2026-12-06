@@ -591,6 +591,9 @@
 
     <string name="default_category">Default category</string>
     <string name="default_anime_category">Default anime category</string>
+    <string name="pref_novel_audiobooks">Audiobooks</string>
+    <string name="pref_enable_novel_audiobooks">Enable audiobooks</string>
+    <string name="pref_enable_novel_audiobooks_summary">Show the audiobook button in the novel reader.</string>
     <string name="pref_copy_novel_audiobook">Copy audiobook files into Local novels</string>
     <string name="pref_copy_novel_audiobook_summary">Save selected audio and subtitles alongside the book and use the copies for playback.</string>
     <string name="default_novel_category">Default novel category</string>

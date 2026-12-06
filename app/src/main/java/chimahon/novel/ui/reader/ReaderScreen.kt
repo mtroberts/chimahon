@@ -40,6 +40,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import tachiyomi.domain.library.service.NovelLibraryPreferences
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -77,7 +79,8 @@ fun ReaderScreen(
     val context = LocalContext.current
 
     var bookAudio by remember(book.id) { mutableStateOf<chimahon.novel.audiobook.AudiobookController?>(null) }
-    var showAudiobook by remember { mutableStateOf(false) }
+    val audiobooksEnabled by remember { Injekt.get<NovelLibraryPreferences>().audiobooksEnabled() }.collectAsState()
+    var showAudiobook by remember(audiobooksEnabled) { mutableStateOf(false) }
     var focusMode by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
     var tappedImageUri by remember { mutableStateOf<String?>(null) }
@@ -483,6 +486,7 @@ fun ReaderScreen(
                     contentColor = currentSettings.textColor,
                     onToggleHud = { onShowHudChanged(false) },
                     onToggleFocusMode = { focusMode = true },
+                    audiobooksEnabled = audiobooksEnabled,
                     onOpenAudiobook = {
                         showAudiobook = true
                         onShowHudChanged(false)
@@ -625,6 +629,7 @@ private fun ReaderBottomBar(
     contentColor: Int,
     onToggleHud: () -> Unit,
     onToggleFocusMode: () -> Unit,
+    audiobooksEnabled: Boolean,
     onOpenAudiobook: () -> Unit,
     onOpenChapters: () -> Unit,
     onOpenAppearance: () -> Unit,
@@ -650,12 +655,14 @@ private fun ReaderBottomBar(
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconButton(onClick = onOpenAudiobook) {
-                Icon(
-                    Icons.Outlined.Headphones,
-                    contentDescription = "Audiobook",
-                    tint = Color(contentColor)
-                )
+            if (audiobooksEnabled) {
+                IconButton(onClick = onOpenAudiobook) {
+                    Icon(
+                        Icons.Outlined.Headphones,
+                        contentDescription = "Audiobook",
+                        tint = Color(contentColor)
+                    )
+                }
             }
             IconButton(onClick = onOpenChapters) {
                 Icon(
