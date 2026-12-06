@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -32,7 +33,9 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,6 +70,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -137,6 +141,36 @@ fun AudiobookScreen(
             onFollow(null)
             controller.release()
         }
+    }
+    if (controller.conflicts.isNotEmpty()) {
+        var overwrite by remember(controller.conflicts) { mutableStateOf(emptySet<AudiobookConflict>()) }
+        AlertDialog(
+            onDismissRequest = controller::dismissOverwrite,
+            title = { Text("Overwrite existing files?") },
+            text = {
+                Column {
+                    Text("Select the files to replace. For unchecked files, different versions are kept under separate names.")
+                    controller.conflicts.forEach { file ->
+                        val checked = file in overwrite
+                        Row(
+                            modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
+                                overwrite = if (it) overwrite + file else overwrite - file
+                            }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = checked, onCheckedChange = null)
+                            Text("${if (file.subtitle) "SRT" else "Audio"}: ${file.name}", modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { controller.confirmOverwrite(overwrite) }) {
+                    Text(if (overwrite.isEmpty()) "Keep existing files" else "Overwrite selected")
+                }
+            },
+            dismissButton = { TextButton(onClick = controller::dismissOverwrite) { Text("Cancel") } },
+        )
     }
     val fontFamily: FontFamily? = remember(fontName, fontUrl) {
         when {

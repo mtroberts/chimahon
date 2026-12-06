@@ -17,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import chimahon.anki.LazyAnkiSentenceAudioProvider
-import com.hippo.unifile.UniFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -130,6 +129,19 @@ class AudiobookController(
         loading = false
     }
 
+    internal var conflicts by mutableStateOf<List<AudiobookConflict>>(emptyList())
+        private set
+
+    internal fun dismissOverwrite() {
+        conflicts = emptyList()
+    }
+
+    internal fun confirmOverwrite(replace: Set<AudiobookConflict>) {
+        val decisions = conflicts.associateWith { it in replace }
+        dismissOverwrite()
+        load(draft ?: state, manual = true, decisions = decisions)
+    }
+
     fun applyFiles() {
         load(draft ?: state, manual = draft != null)
     }
@@ -156,13 +168,18 @@ class AudiobookController(
 
     private data class Recovery(val rejected: Set<String>, val restoreLinkedFiles: Boolean)
 
-    private fun load(selection: AudiobookState?, manual: Boolean = false, recovery: Recovery? = null) {
+    private fun load(
+        selection: AudiobookState?,
+        manual: Boolean = false,
+        recovery: Recovery? = null,
+        decisions: Map<AudiobookConflict, Boolean>? = null,
+    ) {
         pause()
         loading = true
         error = null
         loadJob?.cancel()
         loadJob = scope.launch {
-            val created = mutableListOf<UniFile>()
+            val transaction = AudiobookCopy()
             var opening: String? = null
             try {
                 val candidate = withContext(Dispatchers.IO) {
@@ -179,7 +196,7 @@ class AudiobookController(
                         }
                         manual && Injekt.get<NovelLibraryPreferences>().copyAudiobookFiles().get() -> {
                             val folder = audiobookFolder(context, bookKey) ?: error("Book folder unavailable")
-                            folder.copySelection(context, selection, created)
+                            folder.copySelection(context, selection, transaction, decisions)
                         }
                         else -> selection
                     }
@@ -217,9 +234,11 @@ class AudiobookController(
                     state = candidate.copy(lineIndex = activeIndex)
                     persist()
                 }
-                created.clear()
+                transaction.committed = true
                 draft = null
                 ready = true
+            } catch (prompt: ConfirmAudiobookOverwrite) {
+                conflicts = prompt.files
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -231,9 +250,9 @@ class AudiobookController(
                 }
                 error = "Could not open these files. Choose the audio and SRT again. (${e.message ?: e.javaClass.simpleName})"
             } finally {
-                if (created.isNotEmpty()) {
+                if (transaction.created.isNotEmpty()) {
                     withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                        created.forEach { runCatching { it.delete() } }
+                        transaction.finish()
                     }
                 }
                 if (isActive) loading = false

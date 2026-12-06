@@ -2,12 +2,9 @@ package chimahon.novel.audiobook
 
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
 import chimahon.novel.data.BookStorage
 import chimahon.novel.source.LocalNovelFiles
 import com.hippo.unifile.UniFile
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.File
@@ -100,78 +97,4 @@ internal fun sameAudiobookContent(first: InputStream, second: InputStream, check
         }
         for (i in 0 until count) if (left[i] != right[i]) return false
     }
-}
-
-internal suspend fun UniFile.copySelection(context: Context, state: AudiobookState, created: MutableList<UniFile>): AudiobookState {
-    val files = listFiles().orEmpty()
-    val pendingRenames = mutableListOf<() -> Unit>()
-    suspend fun copy(source: String, displayName: String?, fallback: String): UniFile {
-        val uri = Uri.parse(source)
-        // The picker and a tree listing may use different URIs for the same document.
-        val documentId = if (DocumentsContract.isDocumentUri(context, uri)) DocumentsContract.getDocumentId(uri) else null
-        files.firstOrNull {
-            it.uri == uri || (
-                documentId != null && uri.authority == it.uri.authority &&
-                    DocumentsContract.isDocumentUri(context, it.uri) && DocumentsContract.getDocumentId(it.uri) == documentId
-                )
-        }?.let { return it }
-        val subtitle = fallback.endsWith(".srt")
-        val original = displayName ?: fallback
-        val base = BookStorage.sanitizeFileName(original.substringBeforeLast('.'))
-        val extension = if (subtitle) {
-            "srt"
-        } else {
-            original.substringAfterLast('.', "").lowercase()
-                .takeIf { it in audioExtensions } ?: "audio"
-        }
-        val job = currentCoroutineContext()
-        val existing = files.firstOrNull { it.isFile && it.name.equals("$base.$extension", true) }
-        if (existing != null) {
-            val same = context.contentResolver.openInputStream(uri)?.use { source ->
-                existing.openInputStream().use { local -> sameAudiobookContent(source, local) { job.ensureActive() } }
-            }
-            if (same == true) return existing
-        }
-        val output = createFile(".chimahon-audio-${java.util.UUID.randomUUID()}.part") ?: error("Could not stage $original")
-        created += output
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            output.openOutputStream().use { stream ->
-                val buffer = ByteArray(64 * 1024)
-                var size = 0L
-                while (true) {
-                    job.ensureActive()
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    if (subtitle) {
-                        size += count
-                        require(size <= SrtParser.MAX_BYTES) { "Subtitle file exceeds 4 MiB" }
-                    }
-                    stream.write(buffer, 0, count)
-                }
-            }
-        } ?: error("Could not read $original")
-        // Both streams must finish before either new file becomes visible to discovery.
-        pendingRenames += {
-            var counter = 0
-            while (true) {
-                val name = if (counter == 0) "$base.$extension" else "$base ($counter).$extension"
-                counter++
-                if (findFile(name) != null) continue
-                val reservation = if (this.uri.scheme == "file") File(checkNotNull(this.uri.path), name) else null
-                if (reservation != null && !reservation.createNewFile()) continue
-                try {
-                    check(output.renameTo(name)) { "Could not save $name" }
-                } catch (e: Exception) {
-                    reservation?.delete()
-                    throw e
-                }
-                break
-            }
-        }
-        return output
-    }
-    val srt = copy(checkNotNull(state.srtUri), state.srtName, "Audiobook.srt")
-    val audio = copy(checkNotNull(state.audioUri), state.audioName, "Audiobook.audio")
-    pendingRenames.forEach { it() }
-    return state.copy(audioUri = audio.uri.toString(), audioName = audio.name, srtUri = srt.uri.toString(), srtName = srt.name)
 }
