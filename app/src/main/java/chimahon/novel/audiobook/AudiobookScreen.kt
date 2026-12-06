@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -36,13 +38,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.AlertDialog
@@ -52,7 +52,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -153,8 +152,6 @@ fun AudiobookScreen(
     val playingView = controller.ready && controller.draft == null && controller.error == null && !controller.loading
     val compact = bookView && playingView
     val lines = controller.lines
-    var controlsHidden by remember { mutableStateOf(false) }
-    val collapsed = playingView && controlsHidden
     LaunchedEffect(lines) {
         if (lines.isNotEmpty()) controller.applyBookText(lines, bookCueText(lines))
     }
@@ -251,7 +248,9 @@ fun AudiobookScreen(
                     modifier = Modifier.weight(1f),
                 )
             }
-            if (!collapsed) {
+            if (playingView) {
+                Controls(controller, onClose)
+            } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -261,31 +260,19 @@ fun AudiobookScreen(
                     IconButton(onClick = onClose) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to book")
                     }
-                    if (playingView) {
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            ReadingView(controller)
-                        }
-                    } else {
-                        Text(
-                            text = title,
-                            modifier = Modifier.weight(1f),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
+                    Text(
+                        text = title,
+                        modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                     Box {
                         IconButton(onClick = { menuOpen = true }, enabled = !controller.loading) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "Audiobook options")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            if (playingView) {
-                                DropdownMenuItem(text = { Text("Hide controls") }, onClick = {
-                                    menuOpen = false
-                                    controlsHidden = true
-                                })
-                            }
                             DropdownMenuItem(text = { Text("Change files") }, onClick = {
                                 menuOpen = false
                                 controller.changeFiles()
@@ -298,7 +285,6 @@ fun AudiobookScreen(
                     }
                 }
             }
-            if (playingView) Controls(controller, collapsed, onExpand = { controlsHidden = false })
         }
     }
 }
@@ -596,96 +582,105 @@ private fun DialLine(
 // ------------------------------------------------------------------ controls
 
 @Composable
-private fun Controls(controller: AudiobookController, collapsed: Boolean, onExpand: () -> Unit) {
-    val total = controller.lines.size
-    val active = controller.activeIndex
-
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        if (!collapsed) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LinearProgressIndicator(
-                    progress = { (active + 1f) / total.coerceAtLeast(1) },
-                    modifier = Modifier.weight(1f),
-                )
-                Text("${active + 1} / $total", style = MaterialTheme.typography.labelSmall)
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (collapsed) {
-                    IconButton(onClick = onExpand) {
-                        Icon(Icons.Filled.ExpandLess, contentDescription = "Show controls")
-                    }
-                } else {
-                    PlaybackMode(controller)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = { controller.step(-1) },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.SkipPrevious,
-                        contentDescription = "Previous cue",
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                FilledIconButton(
-                    onClick = { controller.togglePlay() },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        modifier = Modifier.size(28.dp),
-                        imageVector = if (controller.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (controller.isPlaying) stringResource(MR.strings.action_pause) else "Play cue",
-                    )
-                }
-                IconButton(
-                    onClick = { controller.step(1) },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.SkipNext,
-                        contentDescription = "Next cue",
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                if (!collapsed) {
-                    TextButton(onClick = controller::cycleSpeed) { Text("${controller.state.speed}×") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReadingView(controller: AudiobookController) {
-    var open by remember { mutableStateOf(false) }
+private fun Controls(controller: AudiobookController, onClose: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
     val bookView = controller.state.readAlong
-    TextButton(onClick = { open = true }) {
-        Text(if (bookView) "Book view" else "Line view")
-        Icon(Icons.Filled.ExpandMore, contentDescription = null)
+    val viewLabel = if (bookView) "Book view" else "Line view"
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .pointerInput(Unit) {
+                var distance = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { distance = 0f },
+                    onDragEnd = { if (distance < -viewConfiguration.touchSlop) expanded = true },
+                ) { _, delta -> distance += delta }
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f)
+                .heightIn(min = 48.dp)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClickLabel = "Open audiobook options",
+                    onClick = { expanded = true },
+                    onLongClick = { expanded = true },
+                ),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(controller.mode.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f, fill = false))
+            Icon(Icons.Filled.ExpandLess, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = { controller.step(-1) },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    Icons.Filled.SkipPrevious,
+                    contentDescription = "Previous cue",
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            FilledIconButton(
+                onClick = { controller.togglePlay() },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    modifier = Modifier.size(28.dp),
+                    imageVector = if (controller.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (controller.isPlaying) stringResource(MR.strings.action_pause) else "Play cue",
+                )
+            }
+            IconButton(
+                onClick = { controller.step(1) },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    Icons.Filled.SkipNext,
+                    contentDescription = "Next cue",
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+        TextButton(
+            modifier = Modifier.weight(1f),
+            onClick = { controller.setReadAlong(!bookView) },
+            contentPadding = PaddingValues(horizontal = 2.dp),
+        ) {
+            Text(viewLabel, style = MaterialTheme.typography.labelSmall)
+        }
     }
-    if (open) {
-        AdaptiveSheet(onDismissRequest = { open = false }) {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(vertical = 8.dp)) {
-                HeadingItem("Reading view")
-                ReadingOption("Book view", "Follow the narration on the ebook page.", bookView) {
-                    controller.setReadAlong(true)
-                    open = false
+    if (expanded) {
+        AdaptiveSheet(onDismissRequest = { expanded = false }) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+                HeadingItem("Playback mode")
+                Column(modifier = Modifier.selectableGroup()) {
+                    PlayMode.entries.forEach { mode ->
+                        ReadingOption(mode.label, mode.description, mode == controller.mode) {
+                            controller.setMode(mode)
+                            expanded = false
+                        }
+                    }
                 }
-                ReadingOption("Line view", "Read the book one timed line at a time. Unmatched lines use the subtitles.", !bookView) {
-                    controller.setReadAlong(false)
-                    open = false
-                }
+                TextPreferenceWidget(
+                    title = viewLabel,
+                    subtitle = if (bookView) "Follow the narration on the ebook page."
+                    else "Read one timed line at a time, using subtitles when no book passage matches.",
+                    onPreferenceClick = { controller.setReadAlong(!bookView) },
+                )
+                TextPreferenceWidget(
+                    title = "Playback speed",
+                    widget = { Text("${controller.state.speed}×") },
+                    onPreferenceClick = controller::cycleSpeed,
+                )
+                HeadingItem("Cue ${controller.activeIndex + 1} of ${controller.lines.size}")
+                TextPreferenceWidget(title = "Change files", onPreferenceClick = controller::changeFiles)
+                TextPreferenceWidget(title = "Use files in book folder", onPreferenceClick = controller::useFolder)
+                TextPreferenceWidget(title = "Back to book", onPreferenceClick = onClose)
             }
         }
     }
@@ -703,32 +698,4 @@ private fun ReadingOption(label: String, description: String, checked: Boolean, 
         widget = { RadioButton(selected = checked, onClick = null) },
         onPreferenceClick = onClick,
     )
-}
-
-@Composable
-private fun PlaybackMode(controller: AudiobookController) {
-    var open by remember { mutableStateOf(false) }
-    Box(
-        modifier = Modifier.size(48.dp).combinedClickable(
-            role = Role.Button,
-            onClick = { open = true },
-            onLongClick = { open = true },
-        ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(Icons.Filled.Tune, contentDescription = "Playback mode, ${controller.mode.label}")
-    }
-    if (open) {
-        AdaptiveSheet(onDismissRequest = { open = false }) {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(vertical = 8.dp)) {
-                HeadingItem("Playback mode")
-                PlayMode.entries.forEach { mode ->
-                    ReadingOption(mode.label, mode.description, mode == controller.mode) {
-                        controller.setMode(mode)
-                        open = false
-                    }
-                }
-            }
-        }
-    }
 }
