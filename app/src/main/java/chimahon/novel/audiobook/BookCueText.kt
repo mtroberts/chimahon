@@ -63,7 +63,9 @@ internal class BookCueText(lines: List<SrtLine>) {
                     var startOffset = offsets[i]
                     var endOffset = offsets[end - 1] + 1
                     if (insideWord(line, startOffset) || insideWord(line, endOffset)) continue
-                    if (i == 0) startOffset = 0 else {
+                    if (i == 0) {
+                        startOffset = 0
+                    } else {
                         while (startOffset > offsets[i - 1] + 1 && line[startOffset - 1] in openingMarks) startOffset--
                     }
                     val limit = if (end == key.length) line.length else offsets[end]
@@ -86,7 +88,11 @@ internal class BookCueText(lines: List<SrtLine>) {
 
     // Different renderings of repeated words are ambiguous without more context.
     private fun <K> MutableMap<K, String?>.record(key: K, text: String) {
-        if (key !in this) put(key, text) else if (get(key) != text) put(key, null)
+        if (key !in this) {
+            put(key, text)
+        } else if (get(key) != text) {
+            put(key, null)
+        }
     }
 
     fun result(): Map<Int, String> = buildMap {
