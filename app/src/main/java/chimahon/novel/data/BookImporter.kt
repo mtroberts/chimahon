@@ -1,5 +1,6 @@
 package chimahon.novel.data
 
+import chimahon.novel.audiobook.isAudiobookFile
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -95,6 +96,7 @@ object BookImporter {
                 ) ?: return@withContext ImportResult(error = "Could not create book folder")
                 // Reimports replace files (DB carries resume/history/stats).
                 runCatching { uniDir.listFiles() }.getOrNull()
+                    ?.filterNot { it.isFile && isAudiobookFile(it.name) }
                     ?.forEach { runCatching { it.delete() } }
                 val epubName = "${uniDir.name ?: title}.epub"
                 val epubOk = runCatching {
@@ -113,7 +115,7 @@ object BookImporter {
                 // Never report success on an empty dir — that phantom is
                 // exactly the "nothing happened" confusion.
                 if (!epubOk) {
-                    runCatching { uniDir.delete() }
+                    if (uniDir.listFiles()?.isEmpty() == true) runCatching { uniDir.delete() }
                     return@withContext ImportResult(error = "Could not write EPUB file")
                 }
                 val dirName = uniDir.name ?: title
@@ -146,17 +148,17 @@ object BookImporter {
             // Reimports replace files; resume/history/stats live in the DB,
             // never in sidecars — nothing to preserve here.
             if (bookDir.exists()) {
-                bookDir.deleteRecursively()
+                bookDir.listFiles()?.filterNot { it.isFile && isAudiobookFile(it.name) }?.forEach { it.deleteRecursively() }
             }
             // renameTo fails silently (returns false) across filesystems —
             // fall back to copy, and never report success on an empty dir.
             val moved = workDir.renameTo(bookDir) || runCatching {
-                workDir.copyRecursively(bookDir, overwrite = true)
+                workDir.copyRecursively(bookDir, overwrite = false)
                 workDir.deleteRecursively()
                 true
             }.getOrDefault(false)
             if (!moved || !BookStorage.hasImportedBookContent(bookDir)) {
-                runCatching { bookDir.deleteRecursively() }
+                runCatching { bookDir.listFiles()?.filterNot { it.isFile && isAudiobookFile(it.name) }?.forEach { it.deleteRecursively() } }
                 return@withContext ImportResult(error = "Could not write book files")
             }
 
@@ -260,6 +262,9 @@ object BookImporter {
             var committed = false
             try {
                 extracted.copyRecursively(staged, overwrite = false)
+                destination.listFiles()?.filter { it.isFile && isAudiobookFile(it.name) }?.forEach {
+                    it.copyTo(File(staged, it.name))
+                }
                 epub.copyTo(File(staged, "$id.epub"))
                 check(BookStorage.hasImportedBookContent(staged)) { "Incomplete extracted EPUB" }
                 if (destination.exists()) {

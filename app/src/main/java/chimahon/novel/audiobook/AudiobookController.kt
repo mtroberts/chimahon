@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import chimahon.anki.LazyAnkiSentenceAudioProvider
+import com.hippo.unifile.UniFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +26,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import tachiyomi.domain.library.service.NovelLibraryPreferences
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -100,8 +104,7 @@ class AudiobookController(
             if (hasFiles) {
                 load(state)
             } else {
-                loading = false
-                draft = state
+                useFolder()
             }
         }
     }
@@ -128,7 +131,7 @@ class AudiobookController(
     }
 
     fun applyFiles() {
-        load(draft ?: state)
+        load(draft ?: state, manual = draft != null)
     }
 
     private fun keepAccess(uri: Uri) {
@@ -149,19 +152,36 @@ class AudiobookController(
 
     // ---------------------------------------------------------------- loading
 
-    private fun load(candidate: AudiobookState) {
-        val audio = candidate.audioUri?.let { Uri.parse(it) } ?: return
-        val srt = candidate.srtUri?.let { Uri.parse(it) } ?: return
+    fun useFolder() = load(null)
+
+    private fun load(selection: AudiobookState?, manual: Boolean = false) {
         pause()
         loading = true
         error = null
         loadJob?.cancel()
         loadJob = scope.launch {
+            val created = mutableListOf<UniFile>()
             try {
+                val candidate = withContext(Dispatchers.IO) {
+                    when {
+                        selection == null -> audiobookFolder(context, bookKey)?.discover(state)
+                        manual && Injekt.get<NovelLibraryPreferences>().copyAudiobookFiles().get() -> {
+                            val folder = audiobookFolder(context, bookKey) ?: error("Book folder unavailable")
+                            folder.copySelection(context, selection, created)
+                        }
+                        else -> selection
+                    }
+                }
+                if (candidate == null) {
+                    draft = state
+                    error = "No unique audio and SRT pair found in the book folder."
+                    return@launch
+                }
+                val audio = Uri.parse(candidate.audioUri)
+                val srt = Uri.parse(candidate.srtUri)
                 val parsed = withContext(Dispatchers.IO) { SrtParser.parse(readText(srt)) }
                 if (parsed.isEmpty()) {
-                    error = "No timed cues found in this SRT."
-                    return@launch
+                    error("No timed cues found in this SRT.")
                 }
                 val mp = createPlayer(audio)
                 releasePlayer()
@@ -176,19 +196,29 @@ class AudiobookController(
                 lines = parsed
                 val changed = candidate.srtUri != state.srtUri || candidate.audioUri != state.audioUri
                 activeIndex = if (changed) 0 else activeIndex.coerceIn(0, parsed.lastIndex)
-                if (draft != null) {
+                if (manual || selection == null) {
                     keepAccess(audio)
                     keepAccess(srt)
                     state = candidate.copy(lineIndex = activeIndex)
                     persist()
                 }
+                created.clear()
                 draft = null
                 ready = true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (selection != null && !manual && draft == null) {
+                    useFolder()
+                    return@launch
+                }
                 error = "Could not open these files. Choose the audio and SRT again. (${e.message ?: e.javaClass.simpleName})"
             } finally {
+                if (created.isNotEmpty()) {
+                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                        created.forEach { runCatching { it.delete() } }
+                    }
+                }
                 if (isActive) loading = false
             }
         }
@@ -411,8 +441,12 @@ class AudiobookController(
 
     // ---------------------------------------------------------------- settings
 
-    fun cycleMode() {
-        val next = PlayMode.entries[(mode.ordinal + 1) % PlayMode.entries.size]
+    fun setReadAlong(enabled: Boolean) {
+        state = state.copy(readAlong = enabled)
+        persist()
+    }
+
+    fun setMode(next: PlayMode) {
         pause()
         state = state.copy(mode = next.name)
         persist()

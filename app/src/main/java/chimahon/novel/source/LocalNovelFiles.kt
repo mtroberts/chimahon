@@ -1,5 +1,6 @@
 package chimahon.novel.source
 
+import chimahon.novel.audiobook.isAudiobookFile
 import android.content.ContentResolver
 import android.content.Context
 import chimahon.novel.data.BookImporter
@@ -84,7 +85,7 @@ object LocalNovelFiles {
     fun pruneUniDirToEpubs(dir: UniFile): Boolean = runCatching {
         var pruned = false
         dir.listFiles()
-            ?.filterNot { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true }
+            ?.filterNot { it.isFile && (it.name?.endsWith(".epub", true) == true || isAudiobookFile(it.name)) }
             ?.forEach {
                 if (runCatching { it.delete() }.getOrDefault(false)) pruned = true
             }

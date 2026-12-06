@@ -89,6 +89,16 @@ object SettingsLibraryScreen : SearchableSettings {
                 libraryPreferences = libraryPreferences,
                 novelLibraryPreferences = remember { Injekt.get<NovelLibraryPreferences>() },
             ),
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.label_novels),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = remember { Injekt.get<NovelLibraryPreferences>() }.copyAudiobookFiles(),
+                        title = "Copy audiobook files into Local novels",
+                        subtitle = "Save selected audio and subtitles alongside the book and use the copies for playback.",
+                    ),
+                ),
+            ),
             getGlobalUpdateGroup(allCategories, allAnimeCategories, allNovelCategories, libraryPreferences),
             getSeasonBehaviorGroup(libraryPreferences),
             getBehaviorGroup(libraryPreferences),

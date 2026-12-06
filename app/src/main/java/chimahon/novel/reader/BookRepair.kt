@@ -1,5 +1,6 @@
 package chimahon.novel.reader
 
+import chimahon.novel.audiobook.isAudiobookFile
 import android.content.Context
 import chimahon.novel.data.epub.EpubBook
 import chimahon.novel.data.epub.EpubParser
@@ -92,7 +93,7 @@ suspend fun cleanBrokenBookFiles(
         treePruned = runCatching {
             var pruned = false
             rootDir.listFiles()
-                ?.filterNot { it.isFile && it.extension.equals("epub", ignoreCase = true) }
+                ?.filterNot { it.isFile && (it.extension.equals("epub", true) || isAudiobookFile(it.name)) }
                 ?.forEach {
                     if (runCatching { if (it.isDirectory) it.deleteRecursively() else it.delete() }.getOrDefault(false)) {
                         pruned = true

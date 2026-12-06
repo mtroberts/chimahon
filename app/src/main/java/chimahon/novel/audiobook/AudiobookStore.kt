@@ -9,16 +9,11 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /** How lines react when the dial lands on them. */
-enum class PlayMode {
-    CONTINUOUS,
-    /** Every line plays when the dial stops on it. */
-    ALL,
-
-    /** Only dialogue lines (starting with a quote bracket) play. */
-    QUOTES,
-
-    /** Nothing plays by itself; tap the play button to hear the line. */
-    MANUAL,
+enum class PlayMode(val label: String, val description: String) {
+    CONTINUOUS("Continuous", "Keep playing through the following cues."),
+    ALL("Each cue", "Play the selected cue, then pause."),
+    QUOTES("Dialogue", "Automatically play selected cues that start with a quotation mark."),
+    MANUAL("Manual", "Browse silently. Press Play to hear the selected cue."),
 }
 
 /** Everything remembered about a book's audiobook. Stored as one small JSON file. */
@@ -31,6 +26,7 @@ data class AudiobookState(
     val lineIndex: Int = 0,
     val mode: String = PlayMode.CONTINUOUS.name,
     val speed: Float = 1f,
+    val readAlong: Boolean = false,
 )
 
 object AudiobookStore {

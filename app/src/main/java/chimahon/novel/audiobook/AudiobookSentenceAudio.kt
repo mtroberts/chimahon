@@ -34,7 +34,7 @@ internal fun audiobookSentenceAudioProvider(context: Context, audio: Uri, line: 
                     return FfmpegRunner.ffmpeg(args) is FfmpegCommandResult.Success && clip.length() > 0
                 }
 
-                val saf = runCatching { FFmpegKitConfig.getSafParameterForRead(context, audio) }.getOrNull()
+                val saf = if (audio.scheme == "file") audio.path else runCatching { FFmpegKitConfig.getSafParameterForRead(context, audio) }.getOrNull()
                 if (saf.isNullOrBlank() || !extract(saf)) {
                     // Some document providers expose a pipe. Retry with a seekable file.
                     val copy = File.createTempFile("chimahon_source_", null, context.cacheDir)

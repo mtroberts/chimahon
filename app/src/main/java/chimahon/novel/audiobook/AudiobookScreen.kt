@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,19 +27,24 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -117,7 +123,8 @@ fun AudiobookScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val controller = remember(bookKey) { AudiobookController(context, bookKey, scope) }
-    var bookView by remember(bookKey) { mutableStateOf(false) }
+    val bookView = controller.state.readAlong
+    var menuOpen by remember { mutableStateOf(false) }
     val compact = bookView && controller.ready && controller.draft == null && controller.error == null
     val activeCue = controller.lines.getOrNull(controller.activeIndex)
     LaunchedEffect(compact, activeCue) { onFollow(if (compact) activeCue else null) }
@@ -172,12 +179,30 @@ fun AudiobookScreen(
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium,
                 )
-                if (controller.ready && controller.draft == null) {
-                    TextButton(onClick = { bookView = !bookView }) { Text(if (bookView) "Transcript" else "Read along") }
+                Box {
+                    IconButton(onClick = { menuOpen = true }, enabled = !controller.loading) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Audiobook options")
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text("Change files") }, onClick = {
+                            menuOpen = false
+                            controller.changeFiles()
+                        })
+                        DropdownMenuItem(text = { Text("Use files in book folder") }, onClick = {
+                            menuOpen = false
+                            controller.useFolder()
+                        })
+                    }
                 }
-                if (controller.ready && controller.draft == null) {
-                    IconButton(onClick = { controller.changeFiles() }) {
-                        Icon(Icons.Filled.Folder, contentDescription = "Change files")
+            }
+            if (controller.ready && controller.draft == null && controller.error == null) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    listOf("Read along", "Transcript").forEachIndexed { index, label ->
+                        SegmentedButton(
+                            selected = bookView == (index == 0),
+                            onClick = { controller.setReadAlong(index == 0) },
+                            shape = SegmentedButtonDefaults.itemShape(index, 2),
+                        ) { Text(label) }
                     }
                 }
             }
@@ -557,20 +582,33 @@ private fun Controls(controller: AudiobookController) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
-                onClick = { controller.cycleMode() },
-                modifier = Modifier.height(56.dp),
-                contentPadding = PaddingValues(horizontal = 6.dp),
-            ) {
+            var modesOpen by remember { mutableStateOf(false) }
+            Box {
                 Text(
-                    when (controller.mode) {
-                        PlayMode.CONTINUOUS -> "Continuous"
-                        PlayMode.ALL -> "Each cue"
-                        PlayMode.QUOTES -> "Dialogue"
-                        PlayMode.MANUAL -> "Manual"
-                    },
+                    controller.mode.label,
+                    modifier = Modifier.combinedClickable(
+                        onClick = { modesOpen = true },
+                        onLongClick = { modesOpen = true },
+                    ).padding(horizontal = 8.dp, vertical = 16.dp),
+                    color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.titleMedium,
                 )
+                DropdownMenu(expanded = modesOpen, onDismissRequest = { modesOpen = false }) {
+                    PlayMode.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(mode.label, fontWeight = if (mode == controller.mode) FontWeight.Bold else FontWeight.Normal)
+                                    Text(mode.description, style = MaterialTheme.typography.bodySmall)
+                                }
+                            },
+                            onClick = {
+                                controller.setMode(mode)
+                                modesOpen = false
+                            },
+                        )
+                    }
+                }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {

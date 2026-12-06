@@ -1,5 +1,6 @@
 package chimahon.novel.interactor
 
+import chimahon.novel.audiobook.isAudiobookFile
 import android.app.Application
 import android.content.Context
 import chimahon.novel.data.BookStorage
@@ -141,13 +142,13 @@ class ConsolidateNovelHomes(
             val fileDir = File(publicFileRoot, slot)
             if (fileDir.isDirectory) {
                 fileDir.listFiles()
-                    ?.filterNot { it.isFile && it.extension.equals("epub", ignoreCase = true) }
+                    ?.filterNot { it.isFile && (it.extension.equals("epub", true) || isAudiobookFile(it.name)) }
                     ?.forEach { runCatching { if (it.isDirectory) it.deleteRecursively() else it.delete() } }
                 return
             }
         }
         runCatching { publicDir.listFiles() }.getOrNull()
-            ?.filterNot { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true }
+            ?.filterNot { it.isFile && (it.name?.endsWith(".epub", true) == true || isAudiobookFile(it.name)) }
             ?.forEach { runCatching { it.delete() } }
     }
 
@@ -221,11 +222,11 @@ class ConsolidateNovelHomes(
         if (folder == null) return
         if (folder == slot) {
             val priv = File(BookStorage.getBooksDirectory(app), slot)
-            if (priv.isDirectory) runCatching { priv.deleteRecursively() }
+            if (priv.isDirectory && priv.listFiles()?.none { isAudiobookFile(it.name) } == true) runCatching { priv.deleteRecursively() }
             return
         }
         val priv = File(BookStorage.getBooksDirectory(app), folder)
-        if (priv.isDirectory) runCatching { priv.deleteRecursively() }
+        if (priv.isDirectory && priv.listFiles()?.none { isAudiobookFile(it.name) } == true) runCatching { priv.deleteRecursively() }
     }
 
     private fun logSkip(slot: String, reason: String) {
