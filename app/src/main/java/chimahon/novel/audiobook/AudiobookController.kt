@@ -154,7 +154,7 @@ class AudiobookController(
 
     fun useFolder() = load(null)
 
-    private data class Recovery(val candidate: AudiobookState, val rejected: Set<String>, val failed: String)
+    private data class Recovery(val rejected: Set<String>, val restoreLinkedFiles: Boolean)
 
     private fun load(selection: AudiobookState?, manual: Boolean = false, recovery: Recovery? = null) {
         pause()
@@ -163,18 +163,18 @@ class AudiobookController(
         loadJob?.cancel()
         loadJob = scope.launch {
             val created = mutableListOf<UniFile>()
-            var attempted = selection
             var opening: String? = null
             try {
                 val candidate = withContext(Dispatchers.IO) {
                     when {
                         selection == null -> {
-                            val previous = recovery?.candidate ?: state
+                            val rejected = recovery?.rejected.orEmpty()
+                            val restoreLinks = recovery?.restoreLinkedFiles == true
                             audiobookFolder(context, bookKey)?.discover(
-                                previous,
-                                survivingAudio = recovery != null && recovery.failed == previous.srtUri && canRead(previous.audioUri),
-                                survivingSrt = recovery != null && recovery.failed == previous.audioUri,
-                                rejected = recovery?.rejected.orEmpty(),
+                                state,
+                                survivingAudio = restoreLinks && state.audioUri !in rejected && canRead(state.audioUri),
+                                survivingSrt = restoreLinks && state.srtUri !in rejected && canRead(state.srtUri),
+                                rejected = rejected,
                             )
                         }
                         manual && Injekt.get<NovelLibraryPreferences>().copyAudiobookFiles().get() -> {
@@ -189,7 +189,6 @@ class AudiobookController(
                     error = "Choose an audio file and SRT, or add the missing file to the book folder."
                     return@launch
                 }
-                attempted = candidate
                 opening = candidate.srtUri
                 val audio = Uri.parse(candidate.audioUri)
                 val srt = Uri.parse(candidate.srtUri)
@@ -225,9 +224,9 @@ class AudiobookController(
                 throw e
             } catch (e: Exception) {
                 val failed = opening
-                val pair = attempted
-                if (!manual && pair != null && failed != null && failed !in recovery?.rejected.orEmpty()) {
-                    load(null, recovery = Recovery(pair, recovery?.rejected.orEmpty() + failed, failed))
+                if (!manual && failed != null && failed !in recovery?.rejected.orEmpty()) {
+                    val restoreLinks = selection != null || recovery?.restoreLinkedFiles == true
+                    load(null, recovery = Recovery(recovery?.rejected.orEmpty() + failed, restoreLinks))
                     return@launch
                 }
                 error = "Could not open these files. Choose the audio and SRT again. (${e.message ?: e.javaClass.simpleName})"
