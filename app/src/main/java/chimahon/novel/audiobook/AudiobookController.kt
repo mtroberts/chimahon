@@ -235,12 +235,14 @@ class AudiobookController(
                 appliedSpeed = 1f
                 lines = parsed
                 val chosen = selection ?: candidate
-                val changed = chosen.srtUri != state.srtUri || chosen.audioUri != state.audioUri
+                val sameEdition = !manual && chosen.audioName != null && chosen.srtName != null &&
+                    chosen.audioName == state.audioName && chosen.srtName == state.srtName
+                val changed = !sameEdition && (chosen.srtUri != state.srtUri || chosen.audioUri != state.audioUri)
                 activeIndex = if (changed) 0 else activeIndex.coerceIn(0, parsed.lastIndex)
                 if (manual || selection == null) {
                     keepAccess(audio)
                     keepAccess(srt)
-                    state = candidate.copy(lineIndex = activeIndex)
+                    state = candidate.copy(lineIndex = activeIndex, positionMs = state.positionMs.takeUnless { changed })
                     persist()
                 }
                 draft = null
@@ -334,15 +336,18 @@ class AudiobookController(
         audioManager.abandonAudioFocusRequest(request)
     }
 
-    private fun playLine(index: Int) {
+    private fun playLine(index: Int, positionMs: Long? = null) {
         val mp = player ?: return
         val line = lines.getOrNull(index) ?: return
         pausePlayer()
         if (!requestAudioFocus()) return
         currentEndMs = line.endMs + TAIL_MS
-        pendingStartMs = line.startMs
+        val start = positionMs?.takeIf {
+            it >= line.startMs && it < (lines.getOrNull(index + 1)?.startMs ?: mp.duration.toLong())
+        } ?: line.startMs
+        pendingStartMs = start
         isPlaying = true
-        if (seekingToMs == null) seekAndPlay(mp, line.startMs)
+        if (seekingToMs == null) seekAndPlay(mp, start)
     }
 
     // MediaPlayer does not identify the seek in its callback. Wait for the outstanding
@@ -410,8 +415,9 @@ class AudiobookController(
                 if (mode == PlayMode.CONTINUOUS) {
                     var next = activeIndex
                     while (next < lines.lastIndex && lines[next + 1].startMs <= position) next++
-                    if (next != activeIndex) {
+                    if (next != activeIndex || position - (state.positionMs ?: 0L) >= 5000) {
                         activeIndex = next
+                        state = state.copy(positionMs = position.toLong())
                         persist()
                     }
                 } else if (position >= currentEndMs) {
@@ -432,6 +438,14 @@ class AudiobookController(
     }
 
     fun pause() {
+        if (isPlaying && pendingStartMs == null && mode == PlayMode.CONTINUOUS) {
+            val position = runCatching { player?.currentPosition?.toLong() }.getOrNull()
+            if (position != null) {
+                while (activeIndex < lines.lastIndex && lines[activeIndex + 1].startMs <= position) activeIndex++
+                state = state.copy(positionMs = position)
+                persist()
+            }
+        }
         pausePlayer()
         abandonAudioFocus()
     }
@@ -446,7 +460,7 @@ class AudiobookController(
     /** Previous/next buttons: move the dial by [delta] lines, obeying the play mode. */
     fun step(delta: Int) {
         val target = (activeIndex + delta).coerceIn(0, (lines.size - 1).coerceAtLeast(0))
-        if (target != activeIndex) jumpTo(target, forcePlay = false)
+        if (target != activeIndex) jumpTo(target)
     }
 
     fun togglePlay() {
@@ -458,7 +472,7 @@ class AudiobookController(
             resumeOnPlay = false
             startPlayer(mp)
         } else {
-            playLine(activeIndex)
+            playLine(activeIndex, state.positionMs.takeIf { mode == PlayMode.CONTINUOUS })
         }
     }
 
@@ -466,15 +480,16 @@ class AudiobookController(
 
     /** The dial stopped on [index]. Plays it if the mode says so and it is a new line. */
     fun onSettled(index: Int) {
-        if (index != activeIndex) jumpTo(index, forcePlay = false)
+        if (index != activeIndex) jumpTo(index)
     }
 
-    /** Explicit jump (tap on a line, previous/next). [forcePlay] ignores the mode. */
-    fun jumpTo(index: Int, forcePlay: Boolean) {
+    fun jumpTo(index: Int) {
         if (index !in lines.indices) return
+        pause()
         activeIndex = index
+        state = state.copy(positionMs = null)
         persist()
-        if (forcePlay || shouldAutoPlay(lines[index])) playLine(index) else pause()
+        if (shouldAutoPlay(lines[index])) playLine(index)
     }
 
     private fun shouldAutoPlay(line: SrtLine): Boolean = when (mode) {
@@ -486,6 +501,7 @@ class AudiobookController(
     fun selectSentence(sentence: String, offset: Int): SrtLine? {
         pause()
         val cue = lines.cueAt(sentence, offset, activeIndex) ?: return null
+        if (cue.index != activeIndex) state = state.copy(positionMs = null)
         activeIndex = cue.index
         persist()
         return cue
@@ -500,7 +516,7 @@ class AudiobookController(
 
     fun setMode(next: PlayMode) {
         pause()
-        state = state.copy(mode = next.name)
+        state = state.copy(mode = next.name, positionMs = null)
         persist()
     }
 

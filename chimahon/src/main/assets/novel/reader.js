@@ -9,7 +9,7 @@ window.hoshiReader = {
     // Added \p{Script=Hangul} to support Korean and clarified the CJK ideograph property.
     ttuRegexNegated: /[^0-9A-Za-z○◯々-〇〻ぁ-ゖゝ-ゞァ-ヺー０-９Ａ-Ｚａ-ｚｦ-ﾝ\p{Radical}\p{Unified_Ideograph}\p{Script=Hangul}]+/gimu,
 
-    followCue: function(text, index) {
+    followCue: function(text, index, before = '', after = '') {
         const highlights = window.CSS?.highlights;
         highlights?.delete('audiobook');
         if (!text) {
@@ -42,6 +42,22 @@ window.hoshiReader = {
             : chapter.text.indexOf(needle, previous ? previous.start + Number(index > previous.index) : 0);
         if (start < 0) start = chapter.text.indexOf(needle);
         if (start < 0) return false;
+        // A restored cue or a jump can land on dialogue that occurs several times.
+        // Use the adjacent subtitles to distinguish occurrences in this chapter.
+        if (!previous || Math.abs(index - previous.index) > 1) {
+            const left = before.replace(/[\s\p{P}]/gu, '');
+            const right = after.replace(/[\s\p{P}]/gu, '');
+            let best = 0;
+            for (let at = chapter.text.indexOf(needle); at >= 0; at = chapter.text.indexOf(needle, at + 1)) {
+                let l = 0, r = 0;
+                while (l < left.length && chapter.text[at - l - 1] === left[left.length - l - 1]) l++;
+                while (r < right.length && chapter.text[at + needle.length + r] === right[r]) r++;
+                if (l + r > best) {
+                    best = l + r;
+                    start = at;
+                }
+            }
+        }
         this.audioCursor = { start, index };
         const range = document.createRange();
         const first = chapter.offsets[start];

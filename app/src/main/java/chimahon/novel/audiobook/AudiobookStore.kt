@@ -27,6 +27,7 @@ data class AudiobookState(
     val mode: String = PlayMode.CONTINUOUS.name,
     val speed: Float = 1f,
     val readAlong: Boolean = false,
+    val positionMs: Long? = null,
 )
 
 object AudiobookStore {

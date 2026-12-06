@@ -396,7 +396,8 @@ private class ReaderAndroidWebView(
         audiobookCue = command.takeIf { it.text != null }
         val text = command.text?.let(::jsString) ?: "null"
         val chapter = currentUrl
-        val script = "window.hoshiReader?.followCue?.($text, ${command.index}) && window.hoshiReader.calculateProgress()"
+        val args = "$text, ${command.index}, ${jsString(command.before)}, ${jsString(command.after)}"
+        val script = "window.hoshiReader?.followCue?.($args) && window.hoshiReader.calculateProgress()"
         evaluateJavascript(script) { result ->
             if (audiobookCue == command && currentUrl == chapter) {
                 result?.toDoubleOrNull()?.let { progress ->

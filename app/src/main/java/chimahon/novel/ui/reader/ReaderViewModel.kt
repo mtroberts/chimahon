@@ -68,7 +68,7 @@ sealed interface WebViewCommand {
     data class ApplySettings(val settings: ReaderSettings) : WebViewCommand
     data class ChangeFocusMode(val focusMode: Boolean) : WebViewCommand
     data class Paginate(val forward: Boolean) : WebViewCommand
-    data class FollowCue(val text: String?, val index: Int) : WebViewCommand
+    data class FollowCue(val text: String?, val index: Int, val before: String, val after: String) : WebViewCommand
     data object ClearSelection : WebViewCommand
     data class HighlightSelection(val charCount: Int) : WebViewCommand
     data class GetSelectionRects(val charCount: Int, val startOffset: Int = 0) : WebViewCommand
@@ -1290,9 +1290,9 @@ class ReaderViewModel(
     private var audiobookSearch: Job? = null
     private var audiobookTarget: Int? = null
 
-    fun followAudiobookCue(cue: SrtLine?) {
+    fun followAudiobookCue(cue: SrtLine?, before: String, after: String) {
         audiobookSearch?.cancel()
-        val command = WebViewCommand.FollowCue(cue?.text, cue?.index ?: -1)
+        val command = WebViewCommand.FollowCue(cue?.text, cue?.index ?: -1, before.takeLast(128), after.take(128))
         bridge.send(command)
         if (cue == null) {
             audiobookTarget = null

@@ -92,12 +92,13 @@ internal fun UniFile.discover(
     val files = listFiles().orEmpty().filter { it.isFile && it.uri.toString() !in rejected }
     val uris = files.sortedByDescending { it.uri.toString() }.mapNotNull { file -> file.name?.let { it to file.uri.toString() } }.toMap().toMutableMap()
     fun previous(uri: String?, name: String?, survives: Boolean): String? {
-        if (uri == null || uri in rejected) return null
-        if (survives && name != null) {
+        if (uri == null) return null
+        if (survives && uri !in rejected && name != null) {
             uris[name] = uri
             return name
         }
         return files.firstOrNull { it.uri.toString() == uri }?.name?.also { uris[it] = uri }
+            ?: name?.takeIf { it in uris }
     }
     val lastAudio = previous(state.audioUri, state.audioName, survivingAudio)
     val lastSrt = previous(state.srtUri, state.srtName, survivingSrt)

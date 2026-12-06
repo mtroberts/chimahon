@@ -119,7 +119,7 @@ fun AudiobookScreen(
     isPopupActive: Boolean,
     onLookup: (AudiobookLookup) -> Unit,
     onDismissPopup: () -> Unit,
-    onFollow: (SrtLine?) -> Unit,
+    onFollow: (SrtLine?, String, String) -> Unit,
     onBookController: (AudiobookController?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -131,14 +131,21 @@ fun AudiobookScreen(
     var menuOpen by remember { mutableStateOf(false) }
     val compact = bookView && controller.ready && controller.draft == null && controller.error == null
     val activeCue = controller.lines.getOrNull(controller.activeIndex)
-    LaunchedEffect(compact, activeCue) { onFollow(if (compact) activeCue else null) }
+    LaunchedEffect(compact, activeCue, controller.lines) {
+        val index = controller.activeIndex
+        onFollow(
+            activeCue.takeIf { compact },
+            controller.lines.getOrNull(index - 1)?.text.orEmpty(),
+            controller.lines.getOrNull(index + 1)?.text.orEmpty(),
+        )
+    }
     DisposableEffect(controller, compact) {
         onBookController(controller.takeIf { compact })
         onDispose { onBookController(null) }
     }
     DisposableEffect(controller) {
         onDispose {
-            onFollow(null)
+            onFollow(null, "", "")
             controller.release()
         }
     }
@@ -388,11 +395,6 @@ private fun Dial(
             programmatic.job = scope.launch { alignTo(index) }
         }
 
-        // The LaunchedEffect on controller.activeIndex (below) moves the list to the new line.
-        fun goTo(index: Int, forcePlay: Boolean) {
-            controller.jumpTo(index, forcePlay)
-        }
-
         // When the user stops scrolling: take the line on the strip, play it, snap to it.
         LaunchedEffect(listState, topPadPx) {
             snapshotFlow { listState.isScrollInProgress }
@@ -472,7 +474,7 @@ private fun Dial(
                     fog = fog,
                     onJump = {
                         if (isPopupActive) onDismissPopup()
-                        goTo(index, forcePlay = true)
+                        controller.jumpTo(index)
                     },
                     onBackgroundTap = { if (isPopupActive) onDismissPopup() },
                     onLookupAt = { offset, anchor ->
