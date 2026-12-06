@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import chimahon.anki.LazyAnkiSentenceAudioProvider
+import chimahon.novel.source.LocalNovelFiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,7 +25,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import chimahon.novel.source.LocalNovelFiles
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.library.service.NovelLibraryPreferences
 import uy.kohesive.injekt.Injekt

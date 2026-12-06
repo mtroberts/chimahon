@@ -36,11 +36,6 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import tachiyomi.presentation.core.screens.LoadingScreen
-import chimahon.novel.ui.reader.ReaderLookup
-import chimahon.novel.ui.reader.ReaderSettings
-import eu.kanade.presentation.components.RadioMenuItem
-import eu.kanade.presentation.components.glyphAt
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
@@ -84,9 +79,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import chimahon.novel.ui.reader.ReaderLookup
+import chimahon.novel.ui.reader.ReaderSettings
+import eu.kanade.presentation.components.RadioMenuItem
+import eu.kanade.presentation.components.glyphAt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import tachiyomi.presentation.core.screens.LoadingScreen
 import java.io.File
 import kotlin.math.abs
 

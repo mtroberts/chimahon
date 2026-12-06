@@ -1,12 +1,12 @@
 package chimahon.novel.reader
 
-import com.hippo.unifile.UniFile
-import kotlinx.coroutines.sync.withLock
 import android.content.Context
 import chimahon.novel.data.epub.EpubBook
 import chimahon.novel.data.epub.EpubParser
 import chimahon.novel.data.epub.SpineItemType
 import chimahon.novel.source.LocalNovelFiles
+import com.hippo.unifile.UniFile
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /**
@@ -104,7 +104,7 @@ suspend fun cleanBrokenBookFiles(
                     ?.any { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true } == true
             } == true
             if (uniHasEpub && uniDir != null && uniDir.isDirectory) {
-                if (LocalNovelFiles.pruneExtractedFiles(uniDir)) treePruned = true
+                if (LocalNovelFiles.pruneExtractedFiles(uniDir, context = context)) treePruned = true
             }
         }
     }

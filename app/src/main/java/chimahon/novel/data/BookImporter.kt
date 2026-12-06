@@ -1,18 +1,18 @@
 package chimahon.novel.data
 
-import chimahon.novel.source.isAudiobookFile
-import chimahon.novel.source.LocalNovelFiles
-import chimahon.novel.source.recoverOverwrites
-import kotlinx.coroutines.sync.withLock
-import com.hippo.unifile.UniFile
-import chimahon.novel.audiobook.sameAudiobookContent
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import chimahon.novel.audiobook.sameAudiobookContent
 import chimahon.novel.data.epub.EpubParser
+import chimahon.novel.source.LocalNovelFiles
+import chimahon.novel.source.isAudiobookFile
+import chimahon.novel.source.recoverOverwrites
+import com.hippo.unifile.UniFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.zip.ZipFile
@@ -104,7 +104,7 @@ object BookImporter {
                 val dirName = uniDir.name ?: title
                 LocalNovelFiles.mutationLock.withLock {
                     replacePublicEpub(context, uniDir, dirName, workFile)
-                    LocalNovelFiles.pruneExtractedFiles(uniDir, "$dirName.epub")
+                    LocalNovelFiles.pruneExtractedFiles(uniDir, "$dirName.epub", context)
                 }
                 return@withContext ImportResult(
                     metadata = BookMetadata(

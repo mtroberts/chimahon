@@ -1,14 +1,14 @@
 package chimahon.novel.interactor
 
-import chimahon.novel.source.isAudiobookFile
-import chimahon.novel.source.recoverOverwrites
-import kotlinx.coroutines.sync.withLock
 import android.app.Application
 import android.content.Context
 import chimahon.novel.data.BookStorage
 import chimahon.novel.source.LocalNovelFiles
 import chimahon.novel.source.NovelLocalSource
+import chimahon.novel.source.isAudiobookFile
+import chimahon.novel.source.recoverOverwrites
 import com.hippo.unifile.UniFile
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.NovelLibraryPreferences
@@ -91,7 +91,7 @@ class ConsolidateNovelHomes(
 
         if (publicHasEpub) {
             // Home, possibly untidy: prune an extracted tree down to the epub.
-            LocalNovelFiles.pruneExtractedFiles(publicDir!!)
+            LocalNovelFiles.pruneExtractedFiles(publicDir!!, context = app)
             repointRow(novel, folder, slot)
             refreshCover(novel, slot)
             deletePrivateTree(folder)

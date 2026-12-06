@@ -52,7 +52,6 @@ fun ReaderWebView(
     onSentenceReady: (sentence: String) -> Unit = {},
     onDismissPopupRequested: () -> Unit = {},
     onInternalLinkClicked: (url: String) -> Unit = {},
-    onSelectionRectsReceived: ((String) -> Unit)? = null,
     onPageTurned: () -> Unit = {},
     onScrollMoved: () -> Unit = {},
     onImageTapped: (imageUrl: String) -> Unit = {},
@@ -119,7 +118,6 @@ fun ReaderWebView(
                 onScrollMoved = onScrollMoved,
                 onImageTappedCallback = onImageTapped,
             ).apply {
-                setSelectionRectsCallback(onSelectionRectsReceived)
                 settings.allowFileAccess = true
                 settings.allowContentAccess = true
                 settings.allowFileAccessFromFileURLs = true
@@ -260,7 +258,6 @@ fun ReaderWebView(
             v.readerSettings = readerSettings
             v.focusMode = focusMode
             v.isPopupActive = isPopupActive
-            v.setSelectionRectsCallback(onSelectionRectsReceived)
             v.setBackgroundColor(readerSettings.backgroundColor)
 
             if (pendingCommands.isEmpty()) return@AndroidView
@@ -347,9 +344,9 @@ fun ReaderWebView(
                                     obj.put("width", obj.getDouble("width") * scale)
                                     obj.put("height", obj.getDouble("height") * scale)
                                 }
-                                onSelectionRectsReceived?.invoke(arr.toString())
+                                command.onResult(arr.toString())
                             } catch (_: Exception) {
-                                onSelectionRectsReceived?.invoke(json)
+                                command.onResult(json)
                             }
                         }
                     }
@@ -553,11 +550,6 @@ private class ReaderAndroidWebView(
             lastLoadedHeight = h
             post { applySettings(readerSettings) }
         }
-    }
-
-    /** Set callback for selection rects from JS (used by Compose highlight overlay). */
-    fun setSelectionRectsCallback(callback: ((String) -> Unit)?) {
-        jsBridge.onSelectionRectsCallback = callback
     }
 
     fun loadChapter(url: String) {
@@ -1551,7 +1543,6 @@ private class ReaderJavascriptBridge(
     private val onImageTappedCallback: (imageUrl: String) -> Unit = {},
 ) {
     /** Callback for selection rects from JS. Set by the hosting Activity. */
-    var onSelectionRectsCallback: ((String) -> Unit)? = null
 
     @JavascriptInterface
     fun restoreCompleted(epoch: Int = 0) {
@@ -1571,11 +1562,6 @@ private class ReaderJavascriptBridge(
     @JavascriptInterface
     fun onSentenceReady(sentence: String) {
         onSentenceReadyCallback.invoke(sentence)
-    }
-
-    @JavascriptInterface
-    fun onSelectionRects(json: String) {
-        onSelectionRectsCallback?.invoke(json)
     }
 
     @JavascriptInterface

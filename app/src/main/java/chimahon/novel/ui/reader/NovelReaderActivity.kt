@@ -11,9 +11,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.BookStorage
@@ -22,12 +23,11 @@ import chimahon.novel.sync.ttu.ReaderLifecycleAutoSyncEvent
 import chimahon.novel.sync.ttu.readerLifecycleAutoSyncPlan
 import chimahon.ocr.OcrLanguage
 import chimahon.ocr.OcrResult
-import androidx.core.graphics.ColorUtils
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import tachiyomi.domain.novel.repository.NovelRepository
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.io.File
 
 open class NovelReaderActivity : ComponentActivity() {
@@ -160,9 +160,6 @@ open class NovelReaderActivity : ComponentActivity() {
     /** Subclasses can override to pass a profile ID for per-profile settings. */
     protected open fun getSettingsNamespace(): String? = null
 
-    /** Override to receive selection rects from JS for native highlight overlay. */
-    protected open fun getSelectionRectsCallback(): ((String) -> Unit)? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -233,7 +230,6 @@ open class NovelReaderActivity : ComponentActivity() {
                     },
                     additionalSettings = { AdditionalAppearanceSettings() },
                     settingsNamespace = getSettingsNamespace(),
-                    onSelectionRectsReceived = getSelectionRectsCallback(),
                     recognizeImage = { bitmap, language -> recognizeImage(bitmap, language) },
 
                 )

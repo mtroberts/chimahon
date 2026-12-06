@@ -1,7 +1,6 @@
 package chimahon.novel.audiobook
 
 import android.content.Context
-import android.net.Uri
 import chimahon.novel.data.BookStorage
 import chimahon.novel.source.LocalNovelFiles
 import chimahon.novel.source.audioExtensions
@@ -16,7 +15,7 @@ internal fun audiobookFolder(context: Context, key: String): UniFile? {
     if (key.isBlank() || key in setOf(".", "..") || File(key).name != key) return null
     val folder = LocalNovelFiles.publicRootUni(context)?.findFile(key)?.takeIf { it.isDirectory }
         ?: File(BookStorage.getBooksDirectory(context), key).takeIf { it.isDirectory }?.let(UniFile::fromFile)
-    folder?.recoverOverwrites()
+    folder?.recoverOverwrites(context)
     return folder
 }
 

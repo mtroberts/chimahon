@@ -70,7 +70,6 @@ fun ReaderScreen(
     onViewModelReady: (ReaderViewModel?) -> Unit = {},
     additionalSettings: @Composable ColumnScope.() -> Unit = {},
     settingsNamespace: String? = null,
-    onSelectionRectsReceived: ((String) -> Unit)? = null,
     recognizeImage: suspend (Bitmap, OcrLanguage) -> List<OcrResult> = { _, _ -> emptyList() },
 ) {
     val context = LocalContext.current
@@ -382,7 +381,6 @@ fun ReaderScreen(
                         },
                         onSentenceReady = onSentenceReady,
                         onInternalLinkClicked = { viewModel.jumpToUrl(it) },
-                        onSelectionRectsReceived = onSelectionRectsReceived,
                         onPageTurned = {
                             viewModel.onPageTurned()
                             if (viewModel.einkRefreshOnPageTurn) einkRefreshHost.trigger()

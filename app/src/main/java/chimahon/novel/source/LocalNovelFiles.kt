@@ -1,11 +1,11 @@
 package chimahon.novel.source
 
-import kotlinx.coroutines.sync.Mutex
 import android.content.ContentResolver
 import android.content.Context
 import chimahon.novel.data.BookImporter
 import chimahon.novel.data.BookStorage
 import com.hippo.unifile.UniFile
+import kotlinx.coroutines.sync.Mutex
 import tachiyomi.domain.storage.service.StorageManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -82,17 +82,13 @@ object LocalNovelFiles {
     /**
      * Removes extracted content while preserving top-level EPUB and audiobook files. Best-effort per entry; true when anything was removed.
      */
-    internal fun pruneExtractedFiles(dir: UniFile, retainedEpub: String? = null): Boolean {
-        dir.recoverOverwrites()
+    internal fun pruneExtractedFiles(dir: UniFile, retainedEpub: String? = null, context: Context? = null): Boolean {
         var pruned = false
-        dir.listFiles()
-            ?.filterNot {
-                val keepEpub = if (retainedEpub == null) it.name?.endsWith(".epub", true) == true else it.name == retainedEpub
-                it.isFile && (keepEpub || isAudiobookFile(it.name))
-            }
-            ?.forEach {
-                if (runCatching { it.delete() }.getOrDefault(false)) pruned = true
-            }
+        for ((name, file) in dir.recoverOverwrites(context)) {
+            val keepEpub = if (retainedEpub == null) name.endsWith(".epub", true) else name == retainedEpub
+            if (keepEpub || isAudiobookFile(name)) continue
+            if (runCatching { file.delete() }.getOrDefault(false)) pruned = true
+        }
         return pruned
     }
 

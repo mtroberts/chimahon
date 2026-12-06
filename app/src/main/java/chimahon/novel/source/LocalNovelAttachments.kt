@@ -1,5 +1,7 @@
 package chimahon.novel.source
 
+import android.content.Context
+import android.provider.DocumentsContract
 import com.hippo.unifile.UniFile
 
 internal val audioExtensions = setOf("audio", "mp3", "m4b", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "mp4", "webm", "amr", "3gp")
@@ -16,27 +18,52 @@ private const val TRANSACTION_ID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 private val backupName = Regex("""\.(.+)\.($TRANSACTION_ID)\.backup""")
 private val commitName = Regex("""\.chimahon-audio-($TRANSACTION_ID)\.commit""")
 
+// UniFile tolerates provider query errors by returning partial lists. An overwrite decision
+// needs the complete list, including the commit marker and every backup.
+private fun UniFile.verifyListing(context: Context, names: List<String>) {
+    val children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getDocumentId(uri))
+    val cursor = checkNotNull(context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null))
+    cursor.use {
+        val listed = mutableListOf<String>()
+        while (it.moveToNext()) listed.add(checkNotNull(it.getString(0)))
+        check(!it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) && it.extras.getString(DocumentsContract.EXTRA_ERROR) == null && listed.sorted() == names.sorted()) {
+            "Incomplete novel folder listing"
+        }
+    }
+}
+
 // A committed pair keeps its replacements. An interrupted overwrite restores its originals.
-internal fun UniFile.recoverOverwrites() {
+internal fun UniFile.recoverOverwrites(context: Context? = null): List<Pair<String, UniFile>> {
     val files = checkNotNull(listFiles()) { "Could not inspect novel files for interrupted overwrites" }
-    val markers = files.mapNotNull { file ->
-        commitName.matchEntire(file.name.orEmpty())?.let { it.groupValues[1] to file }
-    }.toMap()
-    for (file in files) {
-        val match = backupName.matchEntire(file.name.orEmpty()) ?: continue
-        val (name, id) = match.destructured
-        if (!isAudiobookFile(name) || !file.isFile) continue
-        if (id in markers) {
+    val named = files.map { checkNotNull(it.name) { "Missing novel file name" } to it }
+    val backups = named.mapNotNull { (name, file) ->
+        backupName.matchEntire(name)?.destructured?.let { (target, id) ->
+            if (isAudiobookFile(target)) Triple(target, id, file) else null
+        }
+    }
+    val markers = named.mapNotNull { (name, file) ->
+        commitName.matchEntire(name)?.let { it.groupValues[1] to file }
+    }
+    if (backups.isNotEmpty() || markers.isNotEmpty()) {
+        if (context != null && uri.scheme == "content") verifyListing(context, named.map { it.first })
+    }
+    val markerIds = markers.map { it.first }.toSet()
+    for ((name, id, file) in backups) {
+        check(file.isFile) { "Could not inspect backup for $name" }
+        if (id in markerIds) {
             check(file.delete()) { "Could not clean up the backup of $name" }
         } else {
-            findFile(name)?.let { check(it.delete()) { "Could not restore $name" } }
+            val targets = named.filter { it.first == name }
+            check(targets.size <= 1) { "Multiple files named $name" }
+            targets.singleOrNull()?.second?.let { check(it.delete()) { "Could not restore $name" } }
             check(file.renameTo(name)) { "Could not restore $name" }
         }
     }
-    markers.values.forEach { it.delete() }
+    markers.forEach { (_, file) -> file.delete() }
     // A process kill can interrupt a large copy before its finally block runs.
     val cutoff = System.currentTimeMillis() - STAGING_RETENTION_MS
     files.filter {
         it.isFile && abandonedCopyName.matches(it.name.orEmpty()) && it.lastModified() in 1 until cutoff
     }.forEach { runCatching { it.delete() } }
+    return named.filterNot { (name, _) -> backupName.matches(name) || commitName.matches(name) || abandonedCopyName.matches(name) }
 }

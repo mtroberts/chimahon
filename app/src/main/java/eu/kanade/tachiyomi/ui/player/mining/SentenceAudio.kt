@@ -2,6 +2,9 @@ package eu.kanade.tachiyomi.ui.player.mining
 
 import android.content.Context
 import android.net.Uri
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import chimahon.anki.AnkiSentenceAudioDiagnostic
 import chimahon.anki.AnkiSentenceAudioFailure
 import chimahon.anki.AnkiSentenceAudioInputSource
@@ -12,14 +15,15 @@ import eu.kanade.tachiyomi.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import java.io.Closeable
 import java.io.File
+import java.io.FileInputStream
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -63,11 +67,27 @@ private val sensitiveQueryPrefixes = setOf("x-amz-", "x-goog-")
 
 internal object SentenceAudioFfmpegArguments {
     fun sentenceAudio(input: SentenceAudioInputSpec, acquired: String, start: Double, end: Double, output: String, tlsCaFile: String? = null) = buildList {
-        addInputOptions(input, tlsCaFile); add("-ss"); add(start.seconds()); add("-i"); add(acquired); add("-map"); add(input.audioStreamIndex?.let { "0:$it" } ?: "0:a:0"); add("-vn"); add("-sn"); add("-dn"); add("-t"); add((end - start).seconds()); add("-c:a"); add("aac"); add("-b:a"); add("128k")
+        if (input.origin != SentenceAudioInputOrigin.AUDIOBOOK) addInputOptions(input, tlsCaFile)
+        add("-ss")
+        add(start.seconds())
+        add("-i")
+        add(acquired)
+        add("-map")
+        add(input.audioStreamIndex?.let { "0:$it" } ?: "0:a:0")
+        add("-vn")
+        add("-sn")
+        add("-dn")
+        add("-t")
+        add((end - start).seconds())
+        add("-c:a")
+        add("aac")
+        add("-b:a")
+        add("128k")
         if (input.origin == SentenceAudioInputOrigin.AUDIOBOOK) {
             addAll(listOf("-ac", "2", "-f", "adts"))
         }
-        add("-y"); add(output)
+        add("-y")
+        add(output)
     }.toTypedArray()
     private fun MutableList<String>.addInputOptions(input: SentenceAudioInputSpec, tlsCaFile: String?) {
         if (input.kind == SentenceAudioInputKind.REMOTE_HTTP) { require(!tlsCaFile.isNullOrBlank()); add("-rw_timeout"); add("15000000") }
@@ -371,8 +391,18 @@ internal class AndroidSentenceAudioInputAcquirer(
             try {
                 copy.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
+                    // A document provider may return a pipe and then stop writing.
+                    val poll = (source as? FileInputStream)?.let { stream ->
+                        arrayOf(
+                            StructPollfd().apply {
+                                fd = stream.fd
+                                events = OsConstants.POLLIN.toShort()
+                            },
+                        )
+                    }
                     while (true) {
                         currentCoroutineContext().ensureActive()
+                        if (poll != null && Os.poll(poll, 250) == 0) continue
                         val count = source.read(buffer)
                         if (count < 0) break
                         output.write(buffer, 0, count)
@@ -381,7 +411,9 @@ internal class AndroidSentenceAudioInputAcquirer(
                 object : SentenceAudioInputLease {
                     override val ffmpegValue = copy.absolutePath
                     override val tlsCaFile: String? = null
-                    override fun close() { copy.delete() }
+                    override fun close() {
+                        copy.delete()
+                    }
                 }
             } catch (error: Throwable) {
                 copy.delete()

@@ -71,7 +71,7 @@ sealed interface WebViewCommand {
     data class FollowCue(val text: String?, val index: Int, val before: String, val after: String) : WebViewCommand
     data object ClearSelection : WebViewCommand
     data class HighlightSelection(val charCount: Int) : WebViewCommand
-    data class GetSelectionRects(val charCount: Int, val startOffset: Int = 0) : WebViewCommand
+    data class GetSelectionRects(val charCount: Int, val startOffset: Int, val onResult: (String) -> Unit) : WebViewCommand
 }
 
 data class ReaderSettings(
