@@ -1,6 +1,7 @@
 package chimahon.novel.ui.reader
 
 import android.content.Context
+import android.util.LruCache
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -8,6 +9,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import chimahon.novel.audiobook.SrtLine
+import chimahon.novel.audiobook.audiobookMatchText
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.BookStorage
 import chimahon.novel.data.Bookmark
@@ -30,6 +33,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -47,8 +52,6 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 import java.text.SimpleDateFormat
-import kotlinx.coroutines.ensureActive
-import chimahon.novel.audiobook.audiobookMatchText
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -1281,11 +1284,13 @@ class ReaderViewModel(
         return "file://${File(baseDir, href).absolutePath.replace("\\", "/")}"
     }
 
-    private val audiobookChapters = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    private val audiobookChapters = object : LruCache<Int, String>(2 * 1024 * 1024) {
+        override fun sizeOf(key: Int, value: String) = value.length.coerceAtLeast(1)
+    }
     private var audiobookSearch: Job? = null
     private var audiobookTarget: Int? = null
 
-    fun followAudiobookCue(cue: chimahon.novel.audiobook.SrtLine?) {
+    fun followAudiobookCue(cue: SrtLine?) {
         audiobookSearch?.cancel()
         val command = WebViewCommand.FollowCue(cue?.text, cue?.index ?: -1)
         bridge.send(command)
@@ -1298,13 +1303,23 @@ class ReaderViewModel(
         if (needle.isEmpty()) return
         audiobookSearch = scope.launch {
             val target = withContext(Dispatchers.IO) {
-                document.linearSpineItems.indices.sortedBy { kotlin.math.abs(it - current) }.firstOrNull { i ->
-                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val indices = document.linearSpineItems.indices
+                val candidates = sequence {
+                    yield(current)
+                    for (distance in 1 until indices.count()) {
+                        if (current + distance in indices) yield(current + distance)
+                        if (current - distance in indices) yield(current - distance)
+                    }
+                }
+                candidates.firstOrNull { i ->
+                    currentCoroutineContext().ensureActive()
                     val text = audiobookChapters[i] ?: run {
                         val html = document.contentOverride[i] ?: readPackageFile(i) ?: return@firstOrNull false
                         val body = org.jsoup.Jsoup.parse(html).body()
                         body.select("rt,rp,script,style").remove()
-                        body.wholeText().audiobookMatchText().also { audiobookChapters[i] = it }
+                        body.wholeText().audiobookMatchText().also {
+                            if (abs(i - current) <= 1 || needle in it) audiobookChapters.put(i, it)
+                        }
                     }
                     needle in text
                 }

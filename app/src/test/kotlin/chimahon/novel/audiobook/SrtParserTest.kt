@@ -19,4 +19,18 @@ class SrtParserTest {
     fun `chapter matching ignores typographic differences in dialogue`() {
         "「明日 は晴れ！」".audiobookMatchText() shouldBe "明日は晴れ"
     }
+
+    @Test
+    fun `unknown size stream is rejected after reaching the subtitle limit`() {
+        val stream = object : java.io.InputStream() {
+            var bytesRead = 0
+            override fun read() = error("Expected a buffered read")
+            override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                bytesRead += length
+                return length
+            }
+        }
+        org.junit.jupiter.api.assertThrows<IllegalArgumentException> { SrtParser.readText(stream) }
+        (stream.bytesRead <= SrtParser.MAX_BYTES + DEFAULT_BUFFER_SIZE) shouldBe true
+    }
 }

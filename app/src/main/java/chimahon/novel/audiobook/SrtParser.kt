@@ -21,6 +21,26 @@ private val cueSeparators = Regex("""[\s\p{Z}\p{P}]+""")
 internal fun String.audiobookMatchText(): String = replace(cueSeparators, "")
 
 object SrtParser {
+    internal const val MAX_BYTES = 4 * 1024 * 1024
+
+    internal fun readText(input: java.io.InputStream): String {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            require(count <= MAX_BYTES - output.size()) { "Subtitle file exceeds 4 MiB" }
+            output.write(buffer, 0, count)
+        }
+        val bytes = output.toByteArray()
+        return when {
+            bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() ->
+                String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+            bytes.size >= 2 && bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte() ->
+                String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+            else -> String(bytes, Charsets.UTF_8)
+        }
+    }
 
     private val TIME_LINE = Regex(
         """(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})""",
@@ -34,7 +54,7 @@ object SrtParser {
      * time line are skipped. Result is sorted by start time and re-indexed from 0.
      */
     fun parse(raw: String): List<SrtLine> {
-        val text = raw.removePrefix("﻿").replace("\r\n", "\n").replace('\r', '\n')
+        val text = raw.removePrefix("").replace("\r\n", "\n").replace('\r', '\n')
         val result = ArrayList<SrtLine>()
 
         for (block in text.split(Regex("\n[ \t]*\n"))) {

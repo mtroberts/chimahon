@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
+import chimahon.novel.audiobook.AudiobookLookup
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.BookStorage
 import chimahon.novel.data.NovelReaderSettings
@@ -159,16 +160,7 @@ open class NovelReaderActivity : ComponentActivity() {
      * from the tapped character to the end of the sentence, the full line, the tapped offset in
      * the line, and the anchor box in window pixels.
      */
-    protected open fun onAudiobookLookupRequested(
-        word: String,
-        sentence: String,
-        sentenceOffset: Int,
-        x: Float,
-        y: Float,
-        w: Float,
-        h: Float,
-        audio: chimahon.anki.LazyAnkiSentenceAudioProvider?,
-    ) = Unit
+    protected open fun onAudiobookLookupRequested(lookup: AudiobookLookup) = Unit
 
     /** Override in subclass to receive the sentence context after onLookupRequested. */
     protected open fun onSentenceReady(sentence: String) = Unit
@@ -267,9 +259,7 @@ open class NovelReaderActivity : ComponentActivity() {
                     onImageOcrLookupRequested = { word, sentence, sentenceOffset, x, y, w, h, vertical, bitmap ->
                         onImageOcrLookupRequested(word, sentence, sentenceOffset, x, y, w, h, vertical, bitmap)
                     },
-                    onAudiobookLookupRequested = { word, sentence, sentenceOffset, x, y, w, h, audio ->
-                        onAudiobookLookupRequested(word, sentence, sentenceOffset, x, y, w, h, audio)
-                    },
+                    onAudiobookLookupRequested = ::onAudiobookLookupRequested,
                 )
                 PopupOverlay()
             }

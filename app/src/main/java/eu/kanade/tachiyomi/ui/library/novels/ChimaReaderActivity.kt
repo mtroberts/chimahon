@@ -6,6 +6,7 @@ import android.os.Bundle
 import java.io.File
 import android.os.SystemClock
 import android.util.Log
+import chimahon.novel.audiobook.AudiobookLookup
 import chimahon.novel.data.BookStorage
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
@@ -371,16 +372,43 @@ class ChimaReaderActivity : NovelReaderActivity() {
 
     /** Called by [NovelReaderActivity] whenever the user selects text in the WebView. */
     override fun onLookupRequested(word: String, sentence: String, x: Float, y: Float, w: Float, h: Float) {
-        startLookup(word, sentence, x, y, w, h, isVerticalWriting, screenshot = null, resolveAnchorFromWebView = true)
+        lookupEpubWord(word, sentence, x, y, w, h, audio = null)
+    }
+
+    private fun lookupEpubWord(
+        word: String,
+        sentence: String,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        audio: chimahon.anki.LazyAnkiSentenceAudioProvider?,
+    ) {
+        startLookup(
+            word, sentence, x, y, w, h, isVerticalWriting,
+            screenshot = null,
+            resolveAnchorFromWebView = true,
+            audio = audio,
+        )
     }
 
     private var audiobookAudio by mutableStateOf<chimahon.anki.LazyAnkiSentenceAudioProvider?>(null)
 
-    override fun onAudiobookLookupRequested(
-        word: String, sentence: String, sentenceOffset: Int, x: Float, y: Float, w: Float, h: Float,
-        audio: chimahon.anki.LazyAnkiSentenceAudioProvider?,
-    ) {
-        startLookup(word, sentence, x, y, w, h, false, null, false, sentenceOffset, audio)
+    override fun onAudiobookLookupRequested(lookup: AudiobookLookup) {
+        with(lookup) {
+            if (fromEpub) {
+                lookupEpubWord(word, sentence, x, y, width, height, audio)
+                return
+            }
+            startLookup(
+                word, sentence, x, y, width, height,
+                vertical = false,
+                screenshot = null,
+                resolveAnchorFromWebView = false,
+                sentenceOffset = sentenceOffset,
+                audio = audio,
+            )
+        }
     }
 
     override suspend fun recognizeImage(bitmap: Bitmap, language: OcrLanguage): List<OcrResult> {

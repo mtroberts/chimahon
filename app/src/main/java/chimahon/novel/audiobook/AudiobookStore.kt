@@ -1,6 +1,8 @@
 package chimahon.novel.audiobook
 
 import android.content.Context
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -33,7 +35,10 @@ data class AudiobookState(
 
 object AudiobookStore {
 
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     private fun fileFor(context: Context, bookKey: String): File {
         val dir = File(context.filesDir, "audiobook").apply { mkdirs() }
@@ -41,14 +46,27 @@ object AudiobookStore {
         return File(dir, "$safe.json")
     }
 
-    fun load(context: Context, bookKey: String): AudiobookState {
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val pending = mutableMapOf<String, AudiobookState>()
+
+    suspend fun load(context: Context, bookKey: String): AudiobookState = withContext(writer) {
         val file = fileFor(context, bookKey)
-        if (!file.exists()) return AudiobookState()
-        return runCatching { json.decodeFromString<AudiobookState>(file.readText()) }
+        if (!file.exists()) return@withContext AudiobookState()
+        runCatching { json.decodeFromString<AudiobookState>(file.readText()) }
             .getOrDefault(AudiobookState())
     }
 
+    @Synchronized
     fun save(context: Context, bookKey: String, state: AudiobookState) {
+        val app = context.applicationContext
+        if (pending.put(bookKey, state) != null) return
+        writer.executor.execute {
+            val latest = synchronized(this) { pending.remove(bookKey)!! }
+            write(app, bookKey, latest)
+        }
+    }
+
+    private fun write(context: Context, bookKey: String, state: AudiobookState) {
         runCatching {
             val file = fileFor(context, bookKey)
             val tmp = File(file.parentFile, file.name + ".tmp")

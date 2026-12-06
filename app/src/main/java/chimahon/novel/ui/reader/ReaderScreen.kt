@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import chimahon.novel.audiobook.AudiobookLookup
 import chimahon.novel.data.BookImporter
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.Statistics
@@ -71,7 +72,7 @@ fun ReaderScreen(
     onSelectionRectsReceived: ((String) -> Unit)? = null,
     recognizeImage: suspend (Bitmap, OcrLanguage) -> List<OcrResult> = { _, _ -> emptyList() },
     onImageOcrLookupRequested: (String, String, Int, Float, Float, Float, Float, Boolean, Bitmap) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
-    onAudiobookLookupRequested: (String, String, Int, Float, Float, Float, Float, chimahon.anki.LazyAnkiSentenceAudioProvider?) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onAudiobookLookupRequested: (AudiobookLookup) -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -376,8 +377,12 @@ fun ReaderScreen(
                             val controller = bookAudio
                             val cue = controller?.selectSentence(sentence)
                             if (controller != null && cue != null) {
-                                onAudiobookLookupRequested(word, sentence, sentence.indexOf(word).coerceAtLeast(0),
-                                    x, y, w, h, controller.sentenceAudioProvider(cue))
+                                onAudiobookLookupRequested(
+                                    AudiobookLookup(
+                                        word, sentence, sentence.indexOf(word).coerceAtLeast(0),
+                                        x, y, w, h, controller.sentenceAudioProvider(cue), fromEpub = true,
+                                    ),
+                                )
                             } else {
                                 onLookupRequested(word, sentence, x, y, w, h)
                             }

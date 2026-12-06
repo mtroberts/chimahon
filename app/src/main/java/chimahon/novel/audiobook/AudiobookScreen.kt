@@ -60,20 +60,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.abs
 
 /**
@@ -107,7 +107,7 @@ fun AudiobookScreen(
     lineHeight: Float,
     characterSpacing: Float,
     isPopupActive: Boolean,
-    onLookup: (String, String, Int, Float, Float, Float, Float, chimahon.anki.LazyAnkiSentenceAudioProvider?) -> Unit,
+    onLookup: (AudiobookLookup) -> Unit,
     onDismissPopup: () -> Unit,
     onFollow: (SrtLine?) -> Unit,
     onBookController: (AudiobookController?) -> Unit,
@@ -118,10 +118,11 @@ fun AudiobookScreen(
     val scope = rememberCoroutineScope()
     val controller = remember(bookKey) { AudiobookController(context, bookKey, scope) }
     var bookView by remember(bookKey) { mutableStateOf(false) }
+    val compact = bookView && controller.ready && controller.draft == null && controller.error == null
     val activeCue = controller.lines.getOrNull(controller.activeIndex)
-    LaunchedEffect(bookView, activeCue) { onFollow(if (bookView) activeCue else null) }
-    DisposableEffect(controller, bookView) {
-        onBookController(controller.takeIf { bookView })
+    LaunchedEffect(compact, activeCue) { onFollow(if (compact) activeCue else null) }
+    DisposableEffect(controller, compact) {
+        onBookController(controller.takeIf { compact })
         onDispose { onBookController(null) }
     }
     DisposableEffect(controller) {
@@ -144,70 +145,72 @@ fun AudiobookScreen(
     // Surface sets the default text/icon color from the reader theme (otherwise they are black).
     Surface(
         modifier = modifier
-            .then(if (bookView && controller.ready) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
+            .then(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
             // Swallow taps so nothing reaches the EPUB underneath.
             .pointerInput(Unit) { detectTapGestures { } },
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
     ) {
-    Column(
-        modifier = Modifier.fillMaxWidth()
-            .then(if (bookView && controller.ready) Modifier else Modifier.fillMaxSize().statusBarsPadding())
-            .navigationBarsPadding(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .then(if (compact) Modifier else Modifier.fillMaxSize().statusBarsPadding())
+                .navigationBarsPadding(),
         ) {
-            IconButton(onClick = onClose) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to book")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onClose) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to book")
+                }
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (controller.ready && controller.draft == null) {
+                    TextButton(onClick = { bookView = !bookView }) { Text(if (bookView) "Transcript" else "Read along") }
+                }
+                if (controller.ready && controller.draft == null) {
+                    IconButton(onClick = { controller.changeFiles() }) {
+                        Icon(Icons.Filled.Folder, contentDescription = "Change files")
+                    }
+                }
             }
-            Text(
-                text = title,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            if (controller.ready) {
-                TextButton(onClick = { bookView = !bookView }) { Text(if (bookView) "Transcript" else "Read along") }
-            }
-            if (controller.hasFiles) {
-                IconButton(onClick = { controller.changeFiles() }) {
-                    Icon(Icons.Filled.Folder, contentDescription = "Change files")
+
+            when {
+                !controller.loading && (controller.draft != null || controller.error != null) -> SetupPane(
+                    controller = controller,
+                    modifier = Modifier.weight(1f),
+                )
+                controller.loading || !controller.ready -> Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) { CircularProgressIndicator() }
+                else -> {
+                    if (!bookView) {
+                        Dial(
+                            controller = controller,
+                            fontFamily = fontFamily,
+                            fontSize = fontSize,
+                            lineHeight = lineHeight,
+                            characterSpacing = characterSpacing,
+                            isPopupActive = isPopupActive,
+                            onLookup = onLookup,
+                            onDismissPopup = onDismissPopup,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Controls(controller = controller)
                 }
             }
         }
-
-        when {
-            !controller.hasFiles || controller.error != null -> SetupPane(
-                controller = controller,
-                modifier = Modifier.weight(1f),
-            )
-            controller.loading || !controller.ready -> Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
-            else -> {
-                if (!bookView) Dial(
-                    controller = controller,
-                    fontFamily = fontFamily,
-                    fontSize = fontSize,
-                    lineHeight = lineHeight,
-                    characterSpacing = characterSpacing,
-                    isPopupActive = isPopupActive,
-                    onLookup = onLookup,
-                    onDismissPopup = onDismissPopup,
-                    modifier = Modifier.weight(1f),
-                )
-                Controls(controller = controller)
-            }
-        }
-    }
     }
 }
 
@@ -244,20 +247,22 @@ private fun SetupPane(controller: AudiobookController, modifier: Modifier = Modi
             onClick = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(controller.state.audioName?.let { "Audio: $it" } ?: "Choose audio")
+            Text((controller.draft ?: controller.state).audioName?.let { "Audio: $it" } ?: "Choose audio")
         }
         Button(
             onClick = { srtPicker.launch(arrayOf("*/*")) },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(controller.state.srtName?.let { "SRT: $it" } ?: "Choose SRT")
+            Text((controller.draft ?: controller.state).srtName?.let { "SRT: $it" } ?: "Choose SRT")
         }
 
-        if (controller.hasFiles && controller.error != null) {
-            OutlinedButton(
-                onClick = { controller.retry() },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Retry") }
+        val files = controller.draft ?: controller.state
+        Button(
+            enabled = files.audioUri != null && files.srtUri != null,
+            onClick = controller::applyFiles,
+        ) { Text("Open audiobook") }
+        if (controller.ready) {
+            OutlinedButton(onClick = controller::cancelChanges) { Text("Cancel") }
         }
     }
 }
@@ -272,7 +277,7 @@ private fun Dial(
     lineHeight: Float,
     characterSpacing: Float,
     isPopupActive: Boolean,
-    onLookup: (String, String, Int, Float, Float, Float, Float, chimahon.anki.LazyAnkiSentenceAudioProvider?) -> Unit,
+    onLookup: (AudiobookLookup) -> Unit,
     onDismissPopup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -416,14 +421,16 @@ private fun Dial(
                         if (word.isNotBlank()) {
                             controller.pause()
                             onLookup(
-                                word,
-                                line.text,
-                                offset,
-                                anchor.left,
-                                anchor.top,
-                                anchor.width,
-                                anchor.height,
-                                controller.sentenceAudioProvider(line),
+                                AudiobookLookup(
+                                    word,
+                                    line.text,
+                                    offset,
+                                    anchor.left,
+                                    anchor.top,
+                                    anchor.width,
+                                    anchor.height,
+                                    controller.sentenceAudioProvider(line),
+                                ),
                             )
                         }
                     },

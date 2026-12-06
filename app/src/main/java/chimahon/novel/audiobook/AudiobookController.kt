@@ -17,9 +17,6 @@ import chimahon.anki.LazyAnkiSentenceAudioProvider
 import com.arthenica.ffmpegkit.FFmpegKitConfig
 import eu.kanade.tachiyomi.ui.player.mining.FfmpegCommandResult
 import eu.kanade.tachiyomi.ui.player.mining.FfmpegRunner
-import java.io.File
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,13 +25,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
- * Holds everything the audiobook dial needs: subtitle lines, the audio player,
- * the active line, and the per-book saved state.
- *
- * The dial drives the audio, never the other way around: the audio plays one line
- * (seek to its start, pause at its end) and then waits for the user to move.
+ * Tracks the active subtitle from playback in continuous mode. In cue modes,
+ * selecting a subtitle seeks to its start and pauses at its end.
  *
  * Must be created and used on the main thread ([scope] should be a main-thread scope,
  * e.g. the one from rememberCoroutineScope()).
@@ -74,44 +71,49 @@ class AudiobookController(
     private var seeking = false
     private var appliedSpeed = 1f
 
+    var draft by mutableStateOf<AudiobookState?>(null)
+        private set
+
+    private var restored = false
+
     init {
-        state = AudiobookStore.load(context, bookKey)
-        activeIndex = state.lineIndex.coerceAtLeast(0)
-        if (hasFiles) load()
+        loading = true
+        scope.launch {
+            state = AudiobookStore.load(context, bookKey)
+            restored = true
+            activeIndex = state.lineIndex.coerceAtLeast(0)
+            if (hasFiles) {
+                load(state)
+            } else {
+                loading = false
+                draft = state
+            }
+        }
     }
 
-    // ---------------------------------------------------------------- files
-
     fun setAudio(uri: Uri) {
-        keepAccess(uri)
-        state = state.copy(audioUri = uri.toString(), audioName = displayName(uri))
-        persist()
-        if (hasFiles) load()
+        draft = (draft ?: state).copy(audioUri = uri.toString(), audioName = displayName(uri))
     }
 
     fun setSrt(uri: Uri) {
-        keepAccess(uri)
-        val changed = state.srtUri != uri.toString()
-        state = state.copy(
-            srtUri = uri.toString(),
-            srtName = displayName(uri),
-            lineIndex = if (changed) 0 else state.lineIndex,
-        )
-        if (changed) activeIndex = 0
-        persist()
-        if (hasFiles) load()
+        draft = (draft ?: state).copy(srtUri = uri.toString(), srtName = displayName(uri))
     }
 
-    /** Back to the file picker (keeps nothing playing). */
     fun changeFiles() {
-        loadJob?.cancel()
         pause()
-        releasePlayer()
-        ready = false
+        draft = state
         error = null
-        lines = emptyList()
-        state = state.copy(audioUri = null, srtUri = null, audioName = null, srtName = null)
-        persist()
+    }
+
+    fun cancelChanges() {
+        loadJob?.cancel()
+        draft = null
+        error = null
+        loading = false
+    }
+
+    fun applyFiles() {
+        load(draft ?: state)
     }
 
     private fun keepAccess(uri: Uri) {
@@ -132,14 +134,13 @@ class AudiobookController(
 
     // ---------------------------------------------------------------- loading
 
-    private fun load() {
-        val audio = state.audioUri?.let { Uri.parse(it) } ?: return
-        val srt = state.srtUri?.let { Uri.parse(it) } ?: return
+    private fun load(candidate: AudiobookState) {
+        val audio = candidate.audioUri?.let { Uri.parse(it) } ?: return
+        val srt = candidate.srtUri?.let { Uri.parse(it) } ?: return
+        pause()
         loading = true
-        ready = false
         error = null
         loadJob?.cancel()
-        releasePlayer()
         loadJob = scope.launch {
             try {
                 val parsed = withContext(Dispatchers.IO) { SrtParser.parse(readText(srt)) }
@@ -147,13 +148,15 @@ class AudiobookController(
                     error = "No timed cues found in this SRT."
                     return@launch
                 }
-                releasePlayer()
                 val mp = createPlayer(audio)
+                releasePlayer()
                 mp.setOnCompletionListener {
                     isPlaying = false
                     pollJob?.cancel()
                 }
                 mp.setOnErrorListener { _, what, extra ->
+                    ready = false
+                    draft = state
                     error = "Audio error ($what/$extra)"
                     isPlaying = false
                     pollJob?.cancel()
@@ -162,28 +165,29 @@ class AudiobookController(
                 player = mp
                 appliedSpeed = 1f
                 lines = parsed
-                activeIndex = activeIndex.coerceIn(0, parsed.lastIndex)
+                val changed = candidate.srtUri != state.srtUri || candidate.audioUri != state.audioUri
+                activeIndex = if (changed) 0 else activeIndex.coerceIn(0, parsed.lastIndex)
+                if (draft != null) {
+                    keepAccess(audio)
+                    keepAccess(srt)
+                    state = candidate.copy(lineIndex = activeIndex)
+                    persist()
+                }
+                draft = null
                 ready = true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 error = "Could not open these files. Choose the audio and SRT again. (${e.message ?: e.javaClass.simpleName})"
             } finally {
-                loading = false
+                if (isActive) loading = false
             }
         }
     }
 
     private fun readText(uri: Uri): String {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: throw IllegalStateException("Could not read subtitles")
-        return when {
-            bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->
-                String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
-            bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() ->
-                String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
-            else -> String(bytes, Charsets.UTF_8)
-        }
+        return context.contentResolver.openInputStream(uri)?.use(SrtParser::readText)
+            ?: error("Could not read subtitles")
     }
 
     private suspend fun createPlayer(uri: Uri): MediaPlayer = suspendCancellableCoroutine { cont ->
@@ -295,11 +299,6 @@ class AudiobookController(
         pollJob?.cancel()
         runCatching { if (player?.isPlaying == true) player?.pause() }
         isPlaying = false
-    }
-
-    /** Reload the files after an error (or after permission was lost and re-granted). */
-    fun retry() {
-        if (hasFiles) load()
     }
 
     /** Previous/next buttons: move the dial by [delta] lines, obeying the play mode. */
@@ -464,7 +463,7 @@ class AudiobookController(
     fun release() {
         loadJob?.cancel()
         pause()
-        persist()
+        if (restored) persist()
         releasePlayer()
     }
 
