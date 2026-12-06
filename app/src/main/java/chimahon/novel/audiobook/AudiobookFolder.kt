@@ -20,10 +20,19 @@ internal fun isAudiobookFile(name: String?): Boolean {
     return extension != null && (extension == "srt" || extension in audioExtensions)
 }
 
+private val abandonedCopyName = Regex("""\.chimahon-audio-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.part""")
+private const val STAGING_RETENTION_MS = 24 * 60 * 60 * 1000L
+
 internal fun audiobookFolder(context: Context, key: String): UniFile? {
     if (key.isBlank() || key in setOf(".", "..") || File(key).name != key) return null
-    return LocalNovelFiles.publicRootUni(context)?.findFile(key)?.takeIf { it.isDirectory }
+    val folder = LocalNovelFiles.publicRootUni(context)?.findFile(key)?.takeIf { it.isDirectory }
         ?: File(BookStorage.getBooksDirectory(context), key).takeIf { it.isDirectory }?.let(UniFile::fromFile)
+    // A process kill can interrupt a large copy before its finally block runs.
+    val cutoff = System.currentTimeMillis() - STAGING_RETENTION_MS
+    folder?.listFiles()?.filter {
+        it.isFile && abandonedCopyName.matches(it.name.orEmpty()) && it.lastModified() in 1 until cutoff
+    }?.forEach { runCatching { it.delete() } }
+    return folder
 }
 
 internal fun matchAudiobookFiles(
@@ -95,6 +104,7 @@ internal fun sameAudiobookContent(first: InputStream, second: InputStream, check
 
 internal suspend fun UniFile.copySelection(context: Context, state: AudiobookState, created: MutableList<UniFile>): AudiobookState {
     val files = listFiles().orEmpty()
+    val pendingRenames = mutableListOf<() -> Unit>()
     suspend fun copy(source: String, displayName: String?, fallback: String): UniFile {
         val uri = Uri.parse(source)
         // The picker and a tree listing may use different URIs for the same document.
@@ -122,7 +132,7 @@ internal suspend fun UniFile.copySelection(context: Context, state: AudiobookSta
             }
             if (same == true) return existing
         }
-        val output = createFile(".audiobook-${java.util.UUID.randomUUID()}.part") ?: error("Could not stage $original")
+        val output = createFile(".chimahon-audio-${java.util.UUID.randomUUID()}.part") ?: error("Could not stage $original")
         created += output
         context.contentResolver.openInputStream(uri)?.use { input ->
             output.openOutputStream().use { stream ->
@@ -140,24 +150,28 @@ internal suspend fun UniFile.copySelection(context: Context, state: AudiobookSta
                 }
             }
         } ?: error("Could not read $original")
-        var counter = 0
-        while (true) {
-            val name = if (counter == 0) "$base.$extension" else "$base ($counter).$extension"
-            counter++
-            if (findFile(name) != null) continue
-            val reservation = if (this.uri.scheme == "file") File(checkNotNull(this.uri.path), name) else null
-            if (reservation != null && !reservation.createNewFile()) continue
-            try {
-                check(output.renameTo(name)) { "Could not save $name" }
-            } catch (e: Exception) {
-                reservation?.delete()
-                throw e
+        // Both streams must finish before either new file becomes visible to discovery.
+        pendingRenames += {
+            var counter = 0
+            while (true) {
+                val name = if (counter == 0) "$base.$extension" else "$base ($counter).$extension"
+                counter++
+                if (findFile(name) != null) continue
+                val reservation = if (this.uri.scheme == "file") File(checkNotNull(this.uri.path), name) else null
+                if (reservation != null && !reservation.createNewFile()) continue
+                try {
+                    check(output.renameTo(name)) { "Could not save $name" }
+                } catch (e: Exception) {
+                    reservation?.delete()
+                    throw e
+                }
+                break
             }
-            break
         }
         return output
     }
     val srt = copy(checkNotNull(state.srtUri), state.srtName, "Audiobook.srt")
     val audio = copy(checkNotNull(state.audioUri), state.audioName, "Audiobook.audio")
+    pendingRenames.forEach { it() }
     return state.copy(audioUri = audio.uri.toString(), audioName = audio.name, srtUri = srt.uri.toString(), srtName = srt.name)
 }
