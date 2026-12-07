@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import tachiyomi.domain.library.service.AutomaticListening
 import tachiyomi.domain.library.service.NovelLibraryPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -103,7 +104,7 @@ class AudioController(
     init {
         restoreJob = scope.launch(start = CoroutineStart.LAZY) {
             val saved = AudioStore.load(context, bookKey)
-            state = if (saved.audioUri == null && saved.srtUri == null) {
+            state = if (!saved.filesUnlinked && saved.audioUri == null && saved.srtUri == null) {
                 saved.copy(speed = Injekt.get<NovelLibraryPreferences>().audioDefaultSpeed().get())
             } else {
                 saved
@@ -120,7 +121,7 @@ class AudioController(
     // matching wait until the reader actually turns audio on.
     suspend fun checkFiles() {
         restoreJob.join()
-        if (ready || loading || draft != null) return
+        if (ready || loading || draft != null || state.filesUnlinked) return
         val saved = state
         val selection = withContext(Dispatchers.IO) {
             val audio = canRead(saved.audioUri)
@@ -136,6 +137,20 @@ class AudioController(
         }
     }
 
+    suspend fun shouldStartListening(setting: AutomaticListening): Boolean {
+        if (setting == AutomaticListening.NEVER) return false
+        restoreJob.join()
+        if (setting == AutomaticListening.REMEMBER && !state.listening) return false
+        checkFiles()
+        return filesAvailable
+    }
+
+    fun rememberListening(enabled: Boolean) {
+        if (state.listening == enabled) return
+        state = state.copy(listening = enabled)
+        persist()
+    }
+
     suspend fun prepare() {
         restoreJob.join()
         if (!ready && !loading && draft == null) load(state.takeIf { hasFiles })
@@ -147,6 +162,15 @@ class AudioController(
 
     fun setSrt(uri: Uri) {
         draft = (draft ?: state).copy(srtUri = uri.toString(), srtName = displayName(uri))
+    }
+
+    fun removeFile(subtitle: Boolean) {
+        val files = draft ?: state
+        draft = if (subtitle) {
+            files.copy(srtUri = null, srtName = null, filesUnlinked = true)
+        } else {
+            files.copy(audioUri = null, audioName = null, filesUnlinked = true)
+        }
     }
 
     fun changeFiles() {
@@ -181,7 +205,22 @@ class AudioController(
     }
 
     fun applyFiles() {
-        load(draft ?: state, manual = draft != null)
+        val files = draft ?: state
+        if (files.filesUnlinked && (files.audioUri == null || files.srtUri == null)) {
+            listOfNotNull(files.audioUri, files.srtUri).forEach { keepAccess(Uri.parse(it)) }
+            pause()
+            releasePlayer()
+            ready = false
+            discovered = null
+            lines = emptyList()
+            readingLines = emptyList()
+            activeIndex = 0
+            state = files.copy(listening = false, positionMs = null)
+            persist()
+            cancelChanges()
+        } else {
+            load(files, manual = draft != null)
+        }
     }
 
     private fun keepAccess(uri: Uri) {
@@ -281,7 +320,7 @@ class AudioController(
                 if (manual || selection == null) {
                     keepAccess(audio)
                     keepAccess(srt)
-                    state = candidate.copy(lineIndex = activeIndex, positionMs = state.positionMs.takeUnless { changed })
+                    state = candidate.copy(lineIndex = activeIndex, positionMs = state.positionMs.takeUnless { changed }, filesUnlinked = false, listening = state.listening)
                     persist()
                 }
                 draft = null

@@ -2,7 +2,10 @@ package tachiyomi.domain.library.service
 
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.preference.getEnum
 import tachiyomi.domain.library.model.LibraryDisplayMode
+
+enum class AutomaticListening { NEVER, ALWAYS, REMEMBER }
 
 class NovelLibraryPreferences(
     private val preferenceStore: PreferenceStore,
@@ -19,7 +22,7 @@ class NovelLibraryPreferences(
 
     fun landscapeColumns() = preferenceStore.getInt("pref_novel_library_columns_landscape_key", 0)
 
-    fun audioEnabled() = preferenceStore.getBoolean("novel_audiobooks_enabled", true)
+    fun automaticListening() = preferenceStore.getEnum("novel_automatic_listening", AutomaticListening.NEVER)
 
     fun copyAudioFiles() = preferenceStore.getBoolean("copy_local_novel_audiobook_files", false)
 

@@ -79,8 +79,9 @@ fun ReaderScreen(
 ) {
     val context = LocalContext.current
 
-    val audioEnabled by remember { Injekt.get<NovelLibraryPreferences>().audioEnabled() }.collectAsState()
-    var showAudio by androidx.compose.runtime.saveable.rememberSaveable(book.id, audioEnabled) { mutableStateOf(false) }
+    val automaticListening = remember(book.id) { Injekt.get<NovelLibraryPreferences>().automaticListening().get() }
+    var listening by androidx.compose.runtime.saveable.rememberSaveable(book.id) { mutableStateOf<Boolean?>(null) }
+    var automaticStart by androidx.compose.runtime.saveable.rememberSaveable(book.id) { mutableStateOf(false) }
     var focusMode by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
     var tappedImageUri by remember { mutableStateOf<String?>(null) }
@@ -298,17 +299,12 @@ fun ReaderScreen(
         val density = LocalDensity.current
 
         val readyVm = (loadState as? ReaderLoadState.Ready)?.viewModel
-        val audio = if (audioEnabled && readyVm != null) {
+        val audio = if (readyVm != null) {
             rememberAudioController(book.folder ?: book.id, readyVm.isLocalBook)
         } else null
-        val audioActive = showAudio && audio != null
+        val audioActive = listening == true && audio != null
         var following by androidx.compose.runtime.saveable.rememberSaveable(book.id, audioActive) { mutableStateOf(false) }
-        var pillHeight by remember { mutableIntStateOf(0) }
-        val audioInset = with(density) { pillHeight.toDp() } +
-            WindowInsets.displayCutout.asPaddingValues().calculateBottomPadding()
-        val heightModifier = if (audioActive && pillHeight > 0) {
-            Modifier.height((maxHeight - audioInset).coerceAtLeast(0.dp))
-        } else if (webViewHeightDp != null) {
+        val heightModifier = if (webViewHeightDp != null) {
             Modifier.requiredHeight(webViewHeightDp!!)
         } else {
             Modifier
@@ -438,6 +434,15 @@ fun ReaderScreen(
         }
 
         if (audio != null && readyVm != null) {
+            LaunchedEffect(audio) {
+                if (listening == null) {
+                    val start = audio.shouldStartListening(automaticListening)
+                    if (listening == null) {
+                        automaticStart = start
+                        listening = start
+                    }
+                }
+            }
             LaunchedEffect(audio, showHud) {
                 if (showHud) audio.checkFiles()
             }
@@ -446,10 +451,15 @@ fun ReaderScreen(
                 if (lines.isNotEmpty()) audio.applyBookText(lines, readyVm.bookCueText(lines))
             }
             if (audioActive) {
-                androidx.activity.compose.BackHandler(enabled = !isPopupActive && activeSheet == null && audio.draft == null) {
-                    showAudio = false
-                }
                 LaunchedEffect(audio) { audio.prepare() }
+                LaunchedEffect(audio.ready, audio.state.filesUnlinked) {
+                    if (audio.ready) {
+                        automaticStart = false
+                        audio.rememberListening(true)
+                    } else if (audio.state.filesUnlinked) {
+                        listening = false
+                    }
+                }
                 DisposableEffect(audio) {
                     onDispose {
                         audio.leavePlayback()
@@ -474,16 +484,21 @@ fun ReaderScreen(
                             onLookup = onLookupRequested,
                             onDismissPopup = onDismissPopupRequested,
                             onToggleHud = { onShowHudChanged(!showHud) },
-                            modifier = Modifier.padding(bottom = audioInset),
                         )
                     }
                 }
             }
-            if (audio.draft != null) {
+            if (automaticStart && audio.draft != null && !audio.ready) {
+                LaunchedEffect(audio) {
+                    audio.cancelChanges()
+                    automaticStart = false
+                    listening = false
+                }
+            } else if (audio.draft != null) {
                 ReaderThemedArea(currentSettings) {
                     AudioFilesSheet(audio) {
                         audio.cancelChanges()
-                        if (!audio.ready) showAudio = false
+                        if (!audio.ready) listening = false
                     }
                 }
             }
@@ -530,7 +545,6 @@ fun ReaderScreen(
                 if (audioActive) {
                     Box(
                         modifier = Modifier.fillMaxWidth()
-                            .onSizeChanged { pillHeight = it.height }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -559,7 +573,11 @@ fun ReaderScreen(
                         onToggleFocusMode = { focusMode = true },
                         audioEnabled = audio?.filesAvailable == true || audioActive,
                         audioActive = audioActive,
-                        onToggleAudio = { showAudio = !showAudio },
+                        onToggleAudio = {
+                            automaticStart = false
+                            listening = !audioActive
+                            audio?.rememberListening(!audioActive)
+                        },
                         onOpenChapters = { activeSheet = ActiveSheet.Chapters },
                         onOpenAppearance = { activeSheet = ActiveSheet.Appearance },
                         onOpenStatistics = { activeSheet = ActiveSheet.Statistics },
@@ -717,7 +735,7 @@ private fun ReaderBottomBar(
                 IconToggleButton(checked = audioActive, onCheckedChange = { onToggleAudio() }) {
                     Icon(
                         Icons.Outlined.Headphones,
-                        contentDescription = "Audio",
+                        contentDescription = "Listening mode",
                         tint = if (audioActive) MaterialTheme.colorScheme.primary else Color(contentColor)
                     )
                 }

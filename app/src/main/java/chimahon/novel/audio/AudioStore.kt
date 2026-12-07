@@ -30,6 +30,8 @@ data class AudioState(
     val speed: Float = 1f,
     val positionMs: Long? = null,
     val lineByLine: Boolean = false,
+    val listening: Boolean = false,
+    val filesUnlinked: Boolean = false,
 )
 
 object AudioStore {

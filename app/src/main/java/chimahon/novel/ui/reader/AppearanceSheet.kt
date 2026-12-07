@@ -558,21 +558,7 @@ fun AppearanceSheet(
 
             // E-Ink
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { einkExpanded = !einkExpanded }
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                ) {
-                    Text("E-Ink", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Icon(
-                        imageVector = if (einkExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (einkExpanded) "Collapse" else "Expand",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
+                ReaderSettingsDisclosure("E-Ink", einkExpanded) { einkExpanded = !einkExpanded }
 
                 if (einkExpanded) {
                     Column(
@@ -1181,4 +1167,23 @@ private fun CustomThemeDialog(
             }
         },
     )
+}
+
+@Composable
+internal fun ReaderSettingsDisclosure(title: String, expanded: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Icon(
+            imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+            contentDescription = if (expanded) "Collapse" else "Expand",
+            tint = MaterialTheme.colorScheme.primary,
+        )
+    }
 }
