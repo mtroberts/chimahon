@@ -28,6 +28,8 @@ class NovelLibraryPreferences(
 
     fun audioDefaultSpeed() = preferenceStore.getFloat("novel_audiobook_default_speed", 1f)
 
+    fun audioCustomSpeedPercents() = preferenceStore.getStringSet("novel_audiobook_custom_speed_percents")
+
     fun categoryTabs() = preferenceStore.getBoolean("display_novel_category_tabs", true)
 
     fun categoryNumberOfItems() = preferenceStore.getBoolean("display_novel_number_of_items", false)
