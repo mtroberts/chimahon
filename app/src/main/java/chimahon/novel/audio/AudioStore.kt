@@ -29,6 +29,7 @@ data class AudioState(
     val mode: String = PlayMode.CONTINUOUS.name,
     val speed: Float = 1f,
     val positionMs: Long? = null,
+    val lineByLine: Boolean = false,
 )
 
 object AudioStore {

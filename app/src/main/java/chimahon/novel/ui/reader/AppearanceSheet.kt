@@ -129,6 +129,7 @@ internal fun ReaderSettingsSheet(title: String, onDismiss: () -> Unit, content: 
 fun AppearanceSheet(
     viewModel: ReaderViewModel,
     additionalSettings: @Composable ColumnScope.() -> Unit = {},
+    readerAudio: @Composable () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -168,7 +169,9 @@ fun AppearanceSheet(
         title = "Appearance",
         onDismiss = onDismiss,
         content = {
-            // Theme (moved to top)
+            readerAudio()
+
+            // Theme
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Theme", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 val currentCustomTheme = viewModel.customThemes.find { it.backgroundColor == viewModel.customBackgroundColor && it.textColor == viewModel.customTextColor }

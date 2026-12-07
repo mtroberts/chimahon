@@ -22,6 +22,11 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import chimahon.novel.audio.AudioFilesSheet
+import chimahon.novel.audio.AudioLines
+import chimahon.novel.audio.AudioPlaybackPill
+import chimahon.novel.audio.AudioSettings
+import chimahon.novel.audio.rememberAudioController
 import chimahon.novel.data.BookImporter
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.Statistics
@@ -74,7 +79,6 @@ fun ReaderScreen(
 ) {
     val context = LocalContext.current
 
-    var bookAudio by remember(book.id) { mutableStateOf<chimahon.novel.audio.AudioController?>(null) }
     val audioEnabled by remember { Injekt.get<NovelLibraryPreferences>().audioEnabled() }.collectAsState()
     var showAudio by androidx.compose.runtime.saveable.rememberSaveable(book.id, audioEnabled) { mutableStateOf(false) }
     var focusMode by remember { mutableStateOf(false) }
@@ -293,9 +297,17 @@ fun ReaderScreen(
         var webViewHeightDp by remember(maxWidth, maxHeight) { mutableStateOf<Dp?>(null) }
         val density = LocalDensity.current
 
-        var toolbarHeight by remember(showAudio) { mutableIntStateOf(0) }
-        val heightModifier = if (showAudio && bookAudio != null && toolbarHeight > 0) {
-            Modifier.height((maxHeight - with(density) { toolbarHeight.toDp() }).coerceAtLeast(0.dp))
+        val readyVm = (loadState as? ReaderLoadState.Ready)?.viewModel
+        val audio = if (audioEnabled && readyVm != null) {
+            rememberAudioController(book.folder ?: book.id, readyVm.isLocalBook)
+        } else null
+        val audioActive = showAudio && audio != null
+        var following by androidx.compose.runtime.saveable.rememberSaveable(book.id, audioActive) { mutableStateOf(false) }
+        var pillHeight by remember { mutableIntStateOf(0) }
+        val audioInset = with(density) { pillHeight.toDp() } +
+            WindowInsets.displayCutout.asPaddingValues().calculateBottomPadding()
+        val heightModifier = if (audioActive && pillHeight > 0) {
+            Modifier.height((maxHeight - audioInset).coerceAtLeast(0.dp))
         } else if (webViewHeightDp != null) {
             Modifier.requiredHeight(webViewHeightDp!!)
         } else {
@@ -376,7 +388,7 @@ fun ReaderScreen(
                         isPopupActive = isPopupActive,
                         onDismissPopupRequested = onDismissPopupRequested,
                         onTextSelected = { lookup ->
-                            val controller = bookAudio
+                            val controller = audio?.takeIf { audioActive && !it.state.lineByLine && it.ready }
                             val cue = controller?.selectSentence(lookup.sentence, lookup.sentenceOffset)
                             onLookupRequested(
                                 if (controller != null && cue != null) lookup.copy(audio = controller.sentenceAudioProvider(cue)) else lookup,
@@ -410,8 +422,6 @@ fun ReaderScreen(
             }
         }
 
-        // Overlays — direct BoxWithConstraints children (BoxScope available)
-        val readyVm = (loadState as? ReaderLoadState.Ready)?.viewModel
 
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner, readyVm) {
@@ -427,30 +437,55 @@ fun ReaderScreen(
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
 
-        // Audio controls and line-by-line view overlay the EPUB. The dictionary popup is drawn
-        // by the activity after this screen, so it appears above the audio interface.
-        if (audioEnabled && readyVm != null) {
-            androidx.activity.compose.BackHandler(enabled = showAudio && !isPopupActive) { showAudio = false }
-            ReaderThemedArea(currentSettings) {
-                chimahon.novel.audio.AudioScreen(
-                    bookKey = book.folder ?: book.id,
-                    isLocalBook = readyVm.isLocalBook,
-                    settings = currentSettings,
-                    visible = showAudio,
-                    isPopupActive = isPopupActive,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .then(if (showHud) Modifier.navigationBarsPadding() else Modifier),
-                    bookCueText = readyVm::bookCueText,
-                    onToolbarHeight = { toolbarHeight = it },
-                    onBookController = { bookAudio = it },
-                    onFollow = readyVm::followAudioCue,
-                    onLookup = onLookupRequested,
-                    onDismissPopup = onDismissPopupRequested,
-                    onClose = {
-                        onDismissPopupRequested()
-                        showAudio = false
-                    },
-                )
+        if (audio != null && readyVm != null) {
+            LaunchedEffect(audio, showHud) {
+                if (showHud) audio.checkFiles()
+            }
+            val lines = audio.lines
+            LaunchedEffect(audio, lines) {
+                if (lines.isNotEmpty()) audio.applyBookText(lines, readyVm.bookCueText(lines))
+            }
+            if (audioActive) {
+                androidx.activity.compose.BackHandler(enabled = !isPopupActive && activeSheet == null && audio.draft == null) {
+                    showAudio = false
+                }
+                LaunchedEffect(audio) { audio.prepare() }
+                DisposableEffect(audio) {
+                    onDispose {
+                        audio.pause()
+                        readyVm.followAudioCue(null, "", "")
+                    }
+                }
+                val readingLines = audio.readingLines
+                val index = audio.activeIndex
+                LaunchedEffect(following, audio.state.lineByLine, readingLines, index) {
+                    readyVm.followAudioCue(
+                        readingLines.getOrNull(index).takeIf { following && !audio.state.lineByLine },
+                        readingLines.getOrNull(index - 1)?.text.orEmpty(),
+                        readingLines.getOrNull(index + 1)?.text.orEmpty(),
+                    )
+                }
+                if (audio.ready && audio.state.lineByLine) {
+                    ReaderThemedArea(currentSettings) {
+                        AudioLines(
+                            controller = audio,
+                            settings = currentSettings,
+                            isPopupActive = isPopupActive,
+                            onLookup = onLookupRequested,
+                            onDismissPopup = onDismissPopupRequested,
+                            onToggleHud = { onShowHudChanged(!showHud) },
+                            modifier = Modifier.padding(bottom = audioInset),
+                        )
+                    }
+                }
+            }
+            if (audio.draft != null) {
+                ReaderThemedArea(currentSettings) {
+                    AudioFilesSheet(audio) {
+                        audio.cancelChanges()
+                        if (!audio.ready) showAudio = false
+                    }
+                }
             }
         }
 
@@ -470,7 +505,7 @@ fun ReaderScreen(
 
             // Top HUD
             AnimatedVisibility(
-                visible = showHud && (!showAudio || bookAudio != null),
+                visible = showHud,
                 enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter)
@@ -486,33 +521,48 @@ fun ReaderScreen(
                 )
             }
 
-            // Bottom HUD
-            AnimatedVisibility(
-                visible = showHud && (!showAudio || bookAudio != null),
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (showAudio && bookAudio != null) with(density) { toolbarHeight.toDp() } else 0.dp)
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars)
+                    .then(if (audioActive) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom)) else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                ReaderBottomBar(
-                    focusMode = focusMode,
-                    progressText = "${(readyVm.currentProgress * 100).toInt()}%",
-                    backgroundColor = currentSettings.backgroundColor,
-                    contentColor = currentSettings.textColor,
-                    onToggleHud = { onShowHudChanged(false) },
-                    onToggleFocusMode = { focusMode = true },
-                    audioEnabled = audioEnabled,
-                    audioActive = showAudio,
-                    onToggleAudio = {
-                        showAudio = !showAudio
-                        onShowHudChanged(false)
-                    },
-                    onOpenChapters = { activeSheet = ActiveSheet.Chapters },
-                    onOpenAppearance = { activeSheet = ActiveSheet.Appearance },
-                    onOpenStatistics = { activeSheet = ActiveSheet.Statistics },
-                )
+                if (audioActive && audio != null) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .onSizeChanged { pillHeight = it.height }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = if (showHud) "Hide reader controls" else "Show reader controls",
+                            ) { onShowHudChanged(!showHud) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ReaderThemedArea(currentSettings) {
+                            AudioPlaybackPill(audio) { following = true }
+                        }
+                    }
+                }
+                AnimatedVisibility(
+                    visible = showHud,
+                    enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
+                ) {
+                    ReaderBottomBar(
+                        focusMode = focusMode,
+                        progressText = "${(readyVm.currentProgress * 100).toInt()}%",
+                        backgroundColor = currentSettings.backgroundColor,
+                        contentColor = currentSettings.textColor,
+                        onToggleHud = { onShowHudChanged(false) },
+                        onToggleFocusMode = { focusMode = true },
+                        audioEnabled = audio?.filesAvailable == true || audioActive,
+                        audioActive = audioActive,
+                        onToggleAudio = { showAudio = !showAudio },
+                        onOpenChapters = { activeSheet = ActiveSheet.Chapters },
+                        onOpenAppearance = { activeSheet = ActiveSheet.Appearance },
+                        onOpenStatistics = { activeSheet = ActiveSheet.Statistics },
+                    )
+                }
             }
         }
 
@@ -521,13 +571,25 @@ fun ReaderScreen(
             is ReaderLoadState.Ready -> {
                 val viewModel = state.viewModel
                 // Pause tracking while any sheet is open, resume when dismissed
-                LaunchedEffect(activeSheet) {
-                    viewModel.setTrackingLocked(activeSheet != null)
+                LaunchedEffect(activeSheet, audio?.draft != null) {
+                    viewModel.setTrackingLocked(activeSheet != null || audio?.draft != null)
                 }
                 activeSheet?.let { sheet ->
                     ReaderThemedArea(viewModel.getReaderSettings(context)) {
                         when (sheet) {
-                            ActiveSheet.Appearance -> AppearanceSheet(viewModel, additionalSettings) { activeSheet = null }
+                            ActiveSheet.Appearance -> AppearanceSheet(
+                                viewModel,
+                                additionalSettings,
+                                readerAudio = {
+                                    if (audio != null) {
+                                        AudioSettings(audio, active = audioActive) {
+                                            activeSheet = null
+                                            audio.changeFiles()
+                                        }
+                                    }
+                                },
+                                onDismiss = { activeSheet = null },
+                            )
                             ActiveSheet.Chapters -> ChapterListSheet(viewModel) { activeSheet = null }
                             ActiveSheet.Statistics -> StatisticsSheet(viewModel) { activeSheet = null }
                         }

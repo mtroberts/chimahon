@@ -24,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.library.service.NovelLibraryPreferences
@@ -108,14 +109,34 @@ class AudioController(
             } else {
                 saved
             }
-            restored = true
             activeIndex = state.lineIndex.coerceAtLeast(0)
-            if (hasFiles) {
-                load(state)
-            } else {
-                useFolder()
+            restored = true
+            loading = false
+        }
+    }
+
+    var filesAvailable by mutableStateOf(false)
+        private set
+
+    // The HUD needs to know whether to offer playback. Decoding and book-text
+    // matching wait until the reader actually turns audio on.
+    suspend fun checkFiles() {
+        restoreJob.join()
+        if (ready || loading || draft != null) return
+        val saved = state
+        val available = withContext(Dispatchers.IO) {
+            val audio = canRead(saved.audioUri)
+            val srt = canRead(saved.srtUri)
+            (audio && srt) || LocalNovelFiles.mutationLock.withLock {
+                runCatching { audioFolder(context, bookKey)?.discover(saved, audio, srt) != null }.getOrDefault(false)
             }
         }
+        if (!ready && !loading && draft == null && state == saved) filesAvailable = available
+    }
+
+    suspend fun prepare() {
+        restoreJob.join()
+        if (!ready && !loading && draft == null) load(state.takeIf { hasFiles })
     }
 
     fun setAudio(uri: Uri) {
@@ -215,6 +236,7 @@ class AudioController(
                 }
                 if (candidate == null) {
                     if (!recovery?.rejected.isNullOrEmpty()) error = "Could not open the audio or subtitles."
+                    filesAvailable = ready
                     draft = state
                     return@launch
                 }
@@ -257,6 +279,7 @@ class AudioController(
                 }
                 draft = null
                 ready = true
+                filesAvailable = true
             } catch (prompt: ConfirmAudioOverwrite) {
                 conflicts = prompt.files
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -268,6 +291,7 @@ class AudioController(
                     load(null, recovery = Recovery(recovery?.rejected.orEmpty() + failed, restoreLinks))
                     return@launch
                 }
+                if (draft == null) draft = state
                 error = "Could not open audio. ${e.localizedMessage.orEmpty()}"
             } finally {
                 try {
@@ -518,6 +542,11 @@ class AudioController(
 
     // ---------------------------------------------------------------- settings
 
+    fun setLineByLine(enabled: Boolean) {
+        state = state.copy(lineByLine = enabled)
+        persist()
+    }
+
     fun setMode(next: PlayMode) {
         if (next == mode) return
         pause()
@@ -578,7 +607,7 @@ class AudioController(
         restoreJob.cancel()
         loadJob?.cancel()
         pause()
-        if (restored && hasFiles) persist()
+        if (restored && ready) persist()
         releasePlayer()
     }
 
