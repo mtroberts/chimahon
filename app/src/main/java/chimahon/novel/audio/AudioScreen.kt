@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -513,7 +512,7 @@ internal fun AudioSettings(
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Playback speed", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            AudioSpeedControl(controller.state.speed, controller::setSpeed, Modifier.width(168.dp))
+            AudioSpeedControl(controller.state.speed, controller::setSpeed)
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
