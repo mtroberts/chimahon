@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -230,7 +231,12 @@ fun AudiobookScreen(
             modifier = Modifier.fillMaxWidth()
                 .then(if (compact) Modifier else Modifier.fillMaxSize().statusBarsPadding())
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .navigationBarsPadding(),
+                // Playback runs with the reader HUD hidden. A modal sheet can briefly
+                // reveal system bars, but opening it must not resize the page behind it.
+                .then(
+                    if (playingView) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom))
+                    else Modifier.navigationBarsPadding(),
+                ),
         ) {
             when {
                 !controller.loading && (controller.draft != null || controller.error != null) -> SetupPane(
