@@ -21,7 +21,7 @@ class NovelLibraryPreferences(
 
     fun audiobooksEnabled() = preferenceStore.getBoolean("novel_audiobooks_enabled", true)
 
-    fun copyAudiobookFiles() = preferenceStore.getBoolean("copy_local_novel_audiobook_files", true)
+    fun copyAudiobookFiles() = preferenceStore.getBoolean("copy_local_novel_audiobook_files", false)
 
     fun audiobookDefaultSpeed() = preferenceStore.getFloat("novel_audiobook_default_speed", 1f)
 
