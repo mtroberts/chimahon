@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,17 +28,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
@@ -54,11 +52,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -84,7 +81,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -95,19 +91,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import chimahon.novel.ui.reader.ReaderLookup
 import chimahon.novel.ui.reader.ReaderSettings
+import chimahon.novel.ui.reader.ReaderSettingsChoice
+import chimahon.novel.ui.reader.ReaderSettingsSheet
 import eu.kanade.presentation.components.glyphAt
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.HeadingItem
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -145,7 +141,6 @@ fun AudiobookScreen(
     onDismissPopup: () -> Unit,
     onFollow: (SrtLine?, String, String) -> Unit,
     bookCueText: suspend (List<SrtLine>) -> Map<Int, String>,
-    maxPanelHeight: Dp,
     onToolbarHeight: (Int) -> Unit,
     onBookController: (AudiobookController?) -> Unit,
     onClose: () -> Unit,
@@ -256,7 +251,7 @@ fun AudiobookScreen(
                 )
             }
             if (playingView) {
-                Controls(controller, maxPanelHeight, onClose)
+                Controls(controller)
             } else {
                 Row(
                     modifier = Modifier
@@ -589,51 +584,32 @@ private fun DialLine(
 // ------------------------------------------------------------------ controls
 
 @Composable
-private fun Controls(controller: AudiobookController, maxPanelHeight: Dp, onClose: () -> Unit) {
+private fun Controls(controller: AudiobookController) {
     val expanded = controller.state.optionsExpanded
-    val bookView = controller.state.readAlong
-    val viewLabel = if (bookView) "Reader" else "Line-by-line"
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        BoxWithConstraints(modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
-            DropdownMenu(
-                expanded = expanded,
-                shape = MaterialTheme.shapes.large,
-                onDismissRequest = { controller.setOptionsExpanded(false) },
-                modifier = Modifier.width(maxWidth).heightIn(max = maxPanelHeight),
-            ) {
-                HeadingItem("Playback speed")
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    AudiobookController.SPEEDS.forEach { speed ->
-                        FilterChip(
-                            selected = controller.state.speed == speed,
-                            onClick = { controller.setSpeed(speed) },
-                            label = { Text("$speed×") },
-                        )
-                    }
-                }
-                HeadingItem("Playback mode")
-                Column(modifier = Modifier.selectableGroup()) {
-                    PlayMode.entries.forEach { mode ->
-                        ReadingOption(mode.label, mode.description, mode == controller.mode) {
-                            controller.setMode(mode)
-                            controller.setOptionsExpanded(false)
-                        }
-                    }
-                }
-                HeadingItem("Line ${controller.activeIndex + 1} of ${controller.lines.size}")
-                TextPreferenceWidget(title = "Change files", onPreferenceClick = {
+    var speedPickerOpen by remember { mutableStateOf(false) }
+    if (expanded) {
+        ReaderSettingsSheet("Audiobook", onDismiss = { controller.setOptionsExpanded(false) }) {
+            ReaderSettingsChoice("View", listOf("Reader", "Line-by-line"), if (controller.state.readAlong) 0 else 1) {
+                controller.setReadAlong(it == 0)
+            }
+            ReaderSettingsChoice("Playback mode", PlayMode.entries.map { it.label }, controller.mode.ordinal, controller.mode.description) {
+                controller.setMode(PlayMode.entries[it])
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Files", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                OutlinedButton(onClick = {
                     controller.setOptionsExpanded(false)
                     controller.changeFiles()
-                })
-                TextPreferenceWidget(title = "Use files in book folder", onPreferenceClick = {
+                }) { Text("Change files") }
+                OutlinedButton(onClick = {
                     controller.setOptionsExpanded(false)
                     controller.useFolder()
-                })
-                TextPreferenceWidget(title = "Back to book", onPreferenceClick = onClose)
+                }) { Text("Use files in book folder") }
             }
+        }
+    }
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -704,30 +680,31 @@ private fun Controls(controller: AudiobookController, maxPanelHeight: Dp, onClos
                         )
                     }
                 }
-                TextButton(
-                    modifier = Modifier.weight(1f).semantics {
-                        onClick(label = if (bookView) "Switch to Line-by-line" else "Switch to Reader", action = null)
-                    },
-                    onClick = { controller.setReadAlong(!bookView) },
-                    contentPadding = PaddingValues(horizontal = 2.dp),
-                ) {
-                    Text(viewLabel, style = MaterialTheme.typography.labelSmall)
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    TextButton(
+                        onClick = { speedPickerOpen = true },
+                        modifier = Modifier.semantics { onClick(label = "Change playback speed", action = null) },
+                        contentPadding = PaddingValues(horizontal = 2.dp),
+                    ) {
+                        Text("${controller.state.speed}×", style = MaterialTheme.typography.labelSmall)
+                    }
+                    DropdownMenu(expanded = speedPickerOpen, onDismissRequest = { speedPickerOpen = false }) {
+                        AudiobookController.SPEEDS.forEach { speed ->
+                            DropdownMenuItem(
+                                text = { Text("$speed×") },
+                                modifier = Modifier.semantics { selected = speed == controller.state.speed },
+                                trailingIcon = {
+                                    if (speed == controller.state.speed) Icon(Icons.Filled.Check, contentDescription = null)
+                                },
+                                onClick = {
+                                    controller.setSpeed(speed)
+                                    speedPickerOpen = false
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun ReadingOption(label: String, description: String, checked: Boolean, onClick: () -> Unit) {
-    TextPreferenceWidget(
-        modifier = Modifier.semantics {
-            selected = checked
-            role = Role.RadioButton
-        },
-        title = label,
-        subtitle = description,
-        widget = { RadioButton(selected = checked, onClick = null) },
-        onPreferenceClick = onClick,
-    )
 }

@@ -518,6 +518,7 @@ class AudiobookController(
     }
 
     fun setMode(next: PlayMode) {
+        if (next == mode) return
         pause()
         state = state.copy(mode = next.name, positionMs = null)
         persist()

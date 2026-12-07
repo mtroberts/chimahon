@@ -553,7 +553,6 @@ fun ReaderScreen(
                     isPopupActive = isPopupActive,
                     modifier = Modifier.align(Alignment.BottomCenter),
                     bookCueText = readyVm::bookCueText,
-                    maxPanelHeight = maxHeight * 0.75f,
                     onToolbarHeight = { toolbarHeight = it },
                     onBookController = { bookAudio = it },
                     onFollow = readyVm::followAudiobookCue,
