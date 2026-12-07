@@ -595,6 +595,8 @@ fun ReaderScreen(
                                             following = true
                                             audio.setLineByLine(it)
                                         }) {
+                                            if (listening == null) listening = false
+                                            automaticStart = false
                                             activeSheet = null
                                             audio.changeFiles()
                                         }
