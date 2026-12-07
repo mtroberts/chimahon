@@ -194,11 +194,12 @@ class AudiobookController(
             LocalNovelFiles.mutationLock.lock()
             try {
                 val candidate = withContext(Dispatchers.IO) {
+                    val folder = audiobookFolder(context, bookKey)
                     when {
                         selection == null -> {
                             val rejected = recovery?.rejected.orEmpty()
                             val restoreLinks = recovery?.restoreLinkedFiles == true
-                            audiobookFolder(context, bookKey)?.discover(
+                            folder?.discover(
                                 state,
                                 survivingAudio = restoreLinks && state.audioUri !in rejected && canRead(state.audioUri),
                                 survivingSrt = restoreLinks && state.srtUri !in rejected && canRead(state.srtUri),
@@ -206,7 +207,7 @@ class AudiobookController(
                             )
                         }
                         manual && isLocalBook && Injekt.get<NovelLibraryPreferences>().copyAudiobookFiles().get() -> {
-                            val folder = checkNotNull(audiobookFolder(context, bookKey)) { "Book folder unavailable" }
+                            checkNotNull(folder) { "Book folder unavailable" }
                             folder.copySelection(context, selection, transaction, decisions)
                         }
                         else -> selection
