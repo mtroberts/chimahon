@@ -597,6 +597,7 @@ private fun Controls(controller: AudiobookController, maxPanelHeight: Dp, onClos
         BoxWithConstraints(modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
             DropdownMenu(
                 expanded = expanded,
+                shape = MaterialTheme.shapes.large,
                 onDismissRequest = { controller.setOptionsExpanded(false) },
                 modifier = Modifier.width(maxWidth).heightIn(max = maxPanelHeight),
             ) {

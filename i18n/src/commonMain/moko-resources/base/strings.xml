@@ -1515,7 +1515,7 @@
     <string name="pref_player_subtitle">Subtitles</string>
     <string name="pref_player_subtitle_summary">Preferred languages, whitelist, blacklist</string>
     <string name="pref_subtitle_audio_padding">Subtitle audio padding</string>
-    <string name="pref_subtitle_audio_padding_summary">Extra audio before and after subtitle cues</string>
+    <string name="pref_subtitle_audio_padding_summary">Extra audio before and after each subtitle line</string>
     <string name="subtitle_audio_padding_before">Before %1$d ms</string>
     <string name="subtitle_audio_padding_after">After %1$d ms</string>
     <string name="pref_player_subtitle_lang">Preferred languages</string>

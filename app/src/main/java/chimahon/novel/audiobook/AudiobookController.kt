@@ -394,9 +394,9 @@ class AudiobookController(
         runCatching {
             // Changing the speed on a prepared MediaPlayer also starts it, so it is only
             // touched when the speed really changed; start() below is then harmless.
-            if (appliedSpeed != state.speed) {
-                mp.playbackParams = mp.playbackParams.setSpeed(state.speed)
-                appliedSpeed = state.speed
+            if (appliedSpeed != state.speed && !applySpeed(mp, state.speed)) {
+                state = state.copy(speed = appliedSpeed)
+                persist()
             }
             mp.start()
             isPlaying = true
@@ -529,15 +529,23 @@ class AudiobookController(
     }
 
     fun setSpeed(next: Float) {
+        val mp = player
+        if (mp != null && isPlaying && pendingStartMs == null && !applySpeed(mp, next)) return
         state = state.copy(speed = next)
         persist()
-        if (isPlaying && pendingStartMs == null) {
-            runCatching {
-                player?.let {
-                    it.playbackParams = it.playbackParams.setSpeed(next)
-                    appliedSpeed = next
-                }
-            }
+    }
+
+    private fun applySpeed(mp: MediaPlayer, speed: Float): Boolean {
+        return try {
+            mp.playbackParams = mp.playbackParams.setSpeed(speed)
+            appliedSpeed = speed
+            true
+        } catch (_: IllegalArgumentException) {
+            Toast.makeText(context, "This recording does not support that playback speed.", Toast.LENGTH_SHORT).show()
+            false
+        } catch (_: IllegalStateException) {
+            Toast.makeText(context, "Playback speed is unavailable right now.", Toast.LENGTH_SHORT).show()
+            false
         }
     }
 
