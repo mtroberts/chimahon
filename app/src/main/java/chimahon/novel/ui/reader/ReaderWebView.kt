@@ -389,16 +389,16 @@ private class ReaderAndroidWebView(
     private var touchStartY = 0f
     private var totalMovement = 0f
 
-    private var audiobookCue: WebViewCommand.FollowCue? = null
+    private var audioCue: WebViewCommand.FollowCue? = null
 
     fun followCue(command: WebViewCommand.FollowCue) {
-        audiobookCue = command.takeIf { it.text != null }
+        audioCue = command.takeIf { it.text != null }
         val text = command.text?.let(::jsString) ?: "null"
         val chapter = currentUrl
         val args = "$text, ${command.index}, ${jsString(command.before)}, ${jsString(command.after)}"
         val script = "window.hoshiReader?.followCue?.($args) && window.hoshiReader.calculateProgress()"
         evaluateJavascript(script) { result ->
-            if (audiobookCue == command && currentUrl == chapter) {
+            if (audioCue == command && currentUrl == chapter) {
                 result?.toDoubleOrNull()?.let { progress ->
                     pendingProgress = progress
                     onProgressChanged(progress)
@@ -495,7 +495,7 @@ private class ReaderAndroidWebView(
         onRestoreCompleted = { epoch ->
             post {
                 if (epoch == restoreEpoch || epoch == 0) {
-                    audiobookCue?.let(::followCue)
+                    audioCue?.let(::followCue)
                     alpha = 0f
                     visibility = View.VISIBLE
                     animate().cancel()

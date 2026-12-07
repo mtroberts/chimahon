@@ -51,7 +51,7 @@ object SettingsReaderScreen : SearchableSettings {
     override fun getPreferences(): List<Preference> {
         val readerPref = remember { Injekt.get<ReaderPreferences>() }
         val novelPreferences = remember { Injekt.get<NovelLibraryPreferences>() }
-        val audiobooksEnabled by novelPreferences.audiobooksEnabled().collectAsState()
+        val audioEnabled by novelPreferences.audioEnabled().collectAsState()
         // SY -->
         val forceHorizontalSeekbar by readerPref.forceHorizontalSeekbar().collectAsState()
         // SY <--
@@ -114,18 +114,18 @@ object SettingsReaderScreen : SearchableSettings {
             ),
             SY <-- */
             Preference.PreferenceGroup(
-                title = stringResource(MR.strings.pref_novel_audiobooks),
+                title = stringResource(MR.strings.pref_novel_audio),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = novelPreferences.audiobooksEnabled(),
-                        title = stringResource(MR.strings.pref_enable_novel_audiobooks),
-                        subtitle = stringResource(MR.strings.pref_enable_novel_audiobooks_summary),
+                        preference = novelPreferences.audioEnabled(),
+                        title = stringResource(MR.strings.pref_enable_novel_audio),
+                        subtitle = stringResource(MR.strings.pref_enable_novel_audio_summary),
                     ),
                     Preference.PreferenceItem.SwitchPreference(
-                        enabled = audiobooksEnabled,
-                        preference = novelPreferences.copyAudiobookFiles(),
-                        title = stringResource(MR.strings.pref_copy_novel_audiobook),
-                        subtitle = stringResource(MR.strings.pref_copy_novel_audiobook_summary),
+                        enabled = audioEnabled,
+                        preference = novelPreferences.copyAudioFiles(),
+                        title = stringResource(MR.strings.pref_copy_novel_audio),
+                        subtitle = stringResource(MR.strings.pref_copy_novel_audio_summary),
                     ),
                 ),
             ),

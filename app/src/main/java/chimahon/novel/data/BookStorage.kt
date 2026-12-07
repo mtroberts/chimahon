@@ -1,6 +1,6 @@
 package chimahon.novel.data
 
-import chimahon.novel.audiobook.AudiobookStore
+import chimahon.novel.audio.AudioStore
 import chimahon.novel.data.epub.EpubBook
 import chimahon.novel.data.epub.EpubParseException
 import chimahon.novel.data.epub.EpubParser
@@ -290,7 +290,7 @@ object BookStorage {
         val oldSourceKeys = removed.map { folder ->
             SourceChapterBookBuilder.bookId(Novel.LOCAL_SOURCE_ID, NovelLocalSource.novelUrl(folder))
         }
-        AudiobookStore.delete(context, removed + oldSourceKeys)
+        AudioStore.delete(context, removed + oldSourceKeys)
         if (deletedAny) {
             chimahon.widget.ImmersionWidgetSignals.notifyNovelsChanged()
         }

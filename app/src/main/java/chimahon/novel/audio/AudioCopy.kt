@@ -1,11 +1,11 @@
-package chimahon.novel.audiobook
+package chimahon.novel.audio
 
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import chimahon.novel.data.BookStorage
 import chimahon.novel.data.sameContent
-import chimahon.novel.source.isAudiobookFile
+import chimahon.novel.source.isAudioFile
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -13,7 +13,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 
-internal data class AudiobookConflict(val name: String, val subtitle: Boolean, val uri: Uri, val digest: String)
+internal data class AudioConflict(val name: String, val subtitle: Boolean, val uri: Uri, val digest: String)
 
 private suspend fun UniFile.contentDigest(): String {
     val job = currentCoroutineContext()
@@ -30,7 +30,7 @@ private suspend fun UniFile.contentDigest(): String {
     return java.util.Base64.getEncoder().encodeToString(digest.digest())
 }
 
-internal class ConfirmAudiobookOverwrite(val files: List<AudiobookConflict>) : Exception()
+internal class ConfirmAudioOverwrite(val files: List<AudioConflict>) : Exception()
 
 private data class CopyTarget(
     val source: Uri,
@@ -40,14 +40,14 @@ private data class CopyTarget(
     val sameFile: UniFile?,
     val existing: UniFile?,
 ) {
-    suspend fun conflict(): AudiobookConflict? {
+    suspend fun conflict(): AudioConflict? {
         val file = existing ?: return null
         if (sameFile != null) return null
-        return AudiobookConflict(checkNotNull(file.name), subtitle, file.uri, file.contentDigest())
+        return AudioConflict(checkNotNull(file.name), subtitle, file.uri, file.contentDigest())
     }
 }
 
-internal class AudiobookCopy {
+internal class AudioCopy {
     val created = mutableListOf<UniFile>()
     private val backups = mutableListOf<Pair<UniFile, String>>()
     private val id = UUID.randomUUID()
@@ -80,21 +80,21 @@ internal class AudiobookCopy {
 
 internal suspend fun UniFile.copySelection(
     context: Context,
-    state: AudiobookState,
-    transaction: AudiobookCopy,
-    decisions: Map<AudiobookConflict, Boolean>?,
-): AudiobookState {
+    state: AudioState,
+    transaction: AudioCopy,
+    decisions: Map<AudioConflict, Boolean>?,
+): AudioState {
     val files = listFiles().orEmpty()
     val pendingRenames = mutableListOf<suspend () -> Unit>()
     fun target(source: String, displayName: String?, subtitle: Boolean): CopyTarget {
         val uri = Uri.parse(source)
-        val original = displayName ?: if (subtitle) "Audiobook.srt" else "Audiobook.audio"
+        val original = displayName ?: if (subtitle) "Audio.srt" else "Audio.audio"
         val base = BookStorage.sanitizeFileName(original.substringBeforeLast('.'))
         val extension = if (subtitle) {
             "srt"
         } else {
             original.substringAfterLast('.', "").lowercase()
-                .takeIf { isAudiobookFile("file.$it") && it != "srt" } ?: "audio"
+                .takeIf { isAudioFile("file.$it") && it != "srt" } ?: "audio"
         }
         val documentId = if (DocumentsContract.isDocumentUri(context, uri)) DocumentsContract.getDocumentId(uri) else null
         val same = files.firstOrNull {
@@ -109,7 +109,7 @@ internal suspend fun UniFile.copySelection(
     val audioTarget = target(checkNotNull(state.audioUri), state.audioName, false)
     val srtTarget = target(checkNotNull(state.srtUri), state.srtName, true)
     val conflicts = listOfNotNull(audioTarget.conflict(), srtTarget.conflict())
-    if (conflicts.any { decisions?.containsKey(it) != true }) throw ConfirmAudiobookOverwrite(conflicts)
+    if (conflicts.any { decisions?.containsKey(it) != true }) throw ConfirmAudioOverwrite(conflicts)
 
     suspend fun copy(target: CopyTarget): UniFile {
         val (uri, base, extension, subtitle, sameFile, existing) = target

@@ -251,7 +251,7 @@ object BookImporter {
                         target.inputStream().use { incoming -> sameContent(existing, incoming) }
                     }
                     check(identical) {
-                        "EPUB content conflicts with the existing audiobook file ${it.name}"
+                        "EPUB content conflicts with the existing audio file ${it.name}"
                     }
                 } else {
                     it.copyTo(target)

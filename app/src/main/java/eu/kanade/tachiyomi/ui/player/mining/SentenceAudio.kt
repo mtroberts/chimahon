@@ -31,7 +31,7 @@ import java.util.Locale
 
 internal enum class SentenceAudioInputKind { LOCAL_FILE, CONTENT_URI, REMOTE_HTTP }
 
-internal enum class SentenceAudioInputOrigin { ORIGINAL_VIDEO, PLAYABLE_VIDEO, EXTERNAL_AUDIO, AUDIOBOOK }
+internal enum class SentenceAudioInputOrigin { ORIGINAL_VIDEO, PLAYABLE_VIDEO, EXTERNAL_AUDIO, NOVEL_AUDIO }
 
 internal data class SentenceAudioInputSpec(
     val value: String,
@@ -68,7 +68,7 @@ private val sensitiveQueryPrefixes = setOf("x-amz-", "x-goog-")
 
 internal object SentenceAudioFfmpegArguments {
     fun sentenceAudio(input: SentenceAudioInputSpec, acquired: String, start: Double, end: Double, output: String, tlsCaFile: String? = null) = buildList {
-        if (input.origin != SentenceAudioInputOrigin.AUDIOBOOK) addInputOptions(input, tlsCaFile)
+        if (input.origin != SentenceAudioInputOrigin.NOVEL_AUDIO) addInputOptions(input, tlsCaFile)
         add("-ss")
         add(start.seconds())
         add("-i")
@@ -84,7 +84,7 @@ internal object SentenceAudioFfmpegArguments {
         add("aac")
         add("-b:a")
         add("128k")
-        if (input.origin == SentenceAudioInputOrigin.AUDIOBOOK) {
+        if (input.origin == SentenceAudioInputOrigin.NOVEL_AUDIO) {
             addAll(listOf("-ac", "2", "-f", "adts"))
         }
         add("-y")
@@ -253,7 +253,7 @@ internal class SentenceAudioCaptureService(
             null,
             SentenceAudioDiagnosticStage.REQUEST_VALIDATION,
         )
-        if (input.origin == SentenceAudioInputOrigin.AUDIOBOOK) {
+        if (input.origin == SentenceAudioInputOrigin.NOVEL_AUDIO) {
             return withContext(ioDispatcher) { extract(input, range) }
         }
         return withTimeoutOrNull(timeoutMillis) {
@@ -278,7 +278,7 @@ internal class SentenceAudioCaptureService(
             if (retry is AnkiSentenceAudioPreparation.Ready) return retry
         }
 
-        if (input.origin == SentenceAudioInputOrigin.AUDIOBOOK && input.kind == SentenceAudioInputKind.CONTENT_URI) {
+        if (input.origin == SentenceAudioInputOrigin.NOVEL_AUDIO && input.kind == SentenceAudioInputKind.CONTENT_URI) {
             return executeOnce(input, range, copySource = true)
         }
         return primary
@@ -292,7 +292,7 @@ internal class SentenceAudioCaptureService(
         } catch (_: Exception) {
             null
         } ?: return unavailable(AnkiSentenceAudioFailure.SOURCE_UNAVAILABLE, input, SentenceAudioDiagnosticStage.AUDIO_EXTRACTION)
-        val extension = if (input.origin == SentenceAudioInputOrigin.AUDIOBOOK) "aac" else "m4a"
+        val extension = if (input.origin == SentenceAudioInputOrigin.NOVEL_AUDIO) "aac" else "m4a"
         val output = File(cacheDirectory, "chimahon_sentence_audio_${System.nanoTime()}.$extension")
         val inputCleanup = NativeCleanup(lease::close)
         val outputCleanup = NativeCleanup(output::delete)
@@ -353,7 +353,7 @@ internal class SentenceAudioCaptureService(
             SentenceAudioInputOrigin.ORIGINAL_VIDEO -> AnkiSentenceAudioInputSource.ORIGINAL_VIDEO
             SentenceAudioInputOrigin.PLAYABLE_VIDEO -> AnkiSentenceAudioInputSource.MPV_PLAYABLE_VIDEO
             SentenceAudioInputOrigin.EXTERNAL_AUDIO -> AnkiSentenceAudioInputSource.MPV_EXTERNAL_AUDIO
-            SentenceAudioInputOrigin.AUDIOBOOK -> AnkiSentenceAudioInputSource.AUDIOBOOK
+            SentenceAudioInputOrigin.NOVEL_AUDIO -> AnkiSentenceAudioInputSource.NOVEL_AUDIO
         },
         nativeError = result.nativeDiagnosticText(),
     )

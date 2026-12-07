@@ -19,11 +19,11 @@ class NovelLibraryPreferences(
 
     fun landscapeColumns() = preferenceStore.getInt("pref_novel_library_columns_landscape_key", 0)
 
-    fun audiobooksEnabled() = preferenceStore.getBoolean("novel_audiobooks_enabled", true)
+    fun audioEnabled() = preferenceStore.getBoolean("novel_audiobooks_enabled", true)
 
-    fun copyAudiobookFiles() = preferenceStore.getBoolean("copy_local_novel_audiobook_files", false)
+    fun copyAudioFiles() = preferenceStore.getBoolean("copy_local_novel_audiobook_files", false)
 
-    fun audiobookDefaultSpeed() = preferenceStore.getFloat("novel_audiobook_default_speed", 1f)
+    fun audioDefaultSpeed() = preferenceStore.getFloat("novel_audiobook_default_speed", 1f)
 
     fun categoryTabs() = preferenceStore.getBoolean("display_novel_category_tabs", true)
 

@@ -1,4 +1,4 @@
-package chimahon.novel.audiobook
+package chimahon.novel.audio
 
 import android.content.Context
 import android.net.Uri
@@ -12,26 +12,26 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
-class AudiobookFilesTest {
+class AudioFilesTest {
     @Test
     fun `book deletion invalidates stale readers and a reimport can save fresh state`(@TempDir dir: File): Unit = runBlocking {
         val context = mockk<Context>()
         every { context.applicationContext } returns context
         every { context.filesDir } returns dir
-        val previous = AudiobookStore.open("book")
-        AudiobookStore.open("book") shouldBe previous
-        val state = AudiobookState(lineIndex = 12, readAlong = true)
-        AudiobookStore.save(context, previous, state)
-        AudiobookStore.save(context, AudiobookStore.open("other"), state)
-        AudiobookStore.delete(context, setOf("book"))
-        AudiobookStore.save(context, previous, state)
-        AudiobookStore.load(context, "book") shouldBe AudiobookState()
-        AudiobookStore.load(context, "other") shouldBe state
+        val previous = AudioStore.open("book")
+        AudioStore.open("book") shouldBe previous
+        val state = AudioState(lineIndex = 12, readAlong = true)
+        AudioStore.save(context, previous, state)
+        AudioStore.save(context, AudioStore.open("other"), state)
+        AudioStore.delete(context, setOf("book"))
+        AudioStore.save(context, previous, state)
+        AudioStore.load(context, "book") shouldBe AudioState()
+        AudioStore.load(context, "other") shouldBe state
 
-        val fresh = AudiobookState(lineIndex = 2)
-        AudiobookStore.save(context, AudiobookStore.open("book"), fresh)
-        AudiobookStore.save(context, previous, state)
-        AudiobookStore.load(context, "book") shouldBe fresh
+        val fresh = AudioState(lineIndex = 2)
+        AudioStore.save(context, AudioStore.open("book"), fresh)
+        AudioStore.save(context, previous, state)
+        AudioStore.load(context, "book") shouldBe fresh
     }
 
     @Test
@@ -39,10 +39,10 @@ class AudiobookFilesTest {
         val context = mockk<Context>(relaxed = true)
         every { context.applicationContext } returns context
         every { context.filesDir } returns dir
-        val saved = AudiobookState(audioUri = "content://audio", srtUri = "content://original", lineIndex = 12)
-        AudiobookStore.save(context, AudiobookStore.open("book"), saved)
+        val saved = AudioState(audioUri = "content://audio", srtUri = "content://original", lineIndex = 12)
+        AudioStore.save(context, AudioStore.open("book"), saved)
 
-        val controller = AudiobookController(context, "book", isLocalBook = true, scope = this)
+        val controller = AudioController(context, "book", isLocalBook = true, scope = this)
         withTimeout(5000) {
             while (controller.state != saved) delay(5)
         }
@@ -54,6 +54,6 @@ class AudiobookFilesTest {
         controller.cancelChanges()
         controller.release()
 
-        AudiobookStore.load(context, "book") shouldBe saved
+        AudioStore.load(context, "book") shouldBe saved
     }
 }

@@ -1,4 +1,4 @@
-package chimahon.novel.audiobook
+package chimahon.novel.audio
 
 import chimahon.novel.data.readLimited
 import io.kotest.matchers.shouldBe
@@ -22,7 +22,7 @@ class SrtParserTest {
 
     @Test
     fun `chapter matching ignores typographic differences in dialogue`() {
-        "「明日 は晴れ！」".audiobookMatchText() shouldBe "明日は晴れ"
+        "「明日 は晴れ！」".audioMatchText() shouldBe "明日は晴れ"
     }
 
     @Test

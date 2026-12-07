@@ -74,9 +74,9 @@ fun ReaderScreen(
 ) {
     val context = LocalContext.current
 
-    var bookAudio by remember(book.id) { mutableStateOf<chimahon.novel.audiobook.AudiobookController?>(null) }
-    val audiobooksEnabled by remember { Injekt.get<NovelLibraryPreferences>().audiobooksEnabled() }.collectAsState()
-    var showAudiobook by androidx.compose.runtime.saveable.rememberSaveable(book.id, audiobooksEnabled) { mutableStateOf(false) }
+    var bookAudio by remember(book.id) { mutableStateOf<chimahon.novel.audio.AudioController?>(null) }
+    val audioEnabled by remember { Injekt.get<NovelLibraryPreferences>().audioEnabled() }.collectAsState()
+    var showAudio by androidx.compose.runtime.saveable.rememberSaveable(book.id, audioEnabled) { mutableStateOf(false) }
     var focusMode by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
     var tappedImageUri by remember { mutableStateOf<String?>(null) }
@@ -293,8 +293,8 @@ fun ReaderScreen(
         var webViewHeightDp by remember(maxWidth, maxHeight) { mutableStateOf<Dp?>(null) }
         val density = LocalDensity.current
 
-        var toolbarHeight by remember(showAudiobook) { mutableIntStateOf(0) }
-        val heightModifier = if (showAudiobook && bookAudio != null && toolbarHeight > 0) {
+        var toolbarHeight by remember(showAudio) { mutableIntStateOf(0) }
+        val heightModifier = if (showAudio && bookAudio != null && toolbarHeight > 0) {
             Modifier.height((maxHeight - with(density) { toolbarHeight.toDp() }).coerceAtLeast(0.dp))
         } else if (webViewHeightDp != null) {
             Modifier.requiredHeight(webViewHeightDp!!)
@@ -443,7 +443,7 @@ fun ReaderScreen(
 
             // Top HUD
             AnimatedVisibility(
-                visible = showHud && !showAudiobook,
+                visible = showHud && !showAudio,
                 enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter)
@@ -461,7 +461,7 @@ fun ReaderScreen(
 
             // Bottom HUD
             AnimatedVisibility(
-                visible = showHud && !showAudiobook,
+                visible = showHud && !showAudio,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                 modifier = Modifier
@@ -475,9 +475,9 @@ fun ReaderScreen(
                     contentColor = currentSettings.textColor,
                     onToggleHud = { onShowHudChanged(false) },
                     onToggleFocusMode = { focusMode = true },
-                    audiobooksEnabled = audiobooksEnabled,
-                    onOpenAudiobook = {
-                        showAudiobook = true
+                    audioEnabled = audioEnabled,
+                    onOpenAudio = {
+                        showAudio = true
                         onShowHudChanged(false)
                     },
                     onOpenChapters = { activeSheet = ActiveSheet.Chapters },
@@ -541,12 +541,12 @@ fun ReaderScreen(
             )
         }
 
-        // Audiobook dial: full-screen layer on top of the EPUB. The dictionary popup is drawn
-        // by the activity after this screen, so it appears above the dial.
-        if (showAudiobook && readyVm != null) {
-            androidx.activity.compose.BackHandler(enabled = !isPopupActive) { showAudiobook = false }
+        // Audio controls and line-by-line view overlay the EPUB. The dictionary popup is drawn
+        // by the activity after this screen, so it appears above the audio interface.
+        if (showAudio && readyVm != null) {
+            androidx.activity.compose.BackHandler(enabled = !isPopupActive) { showAudio = false }
             ReaderThemedArea(currentSettings) {
-                chimahon.novel.audiobook.AudiobookScreen(
+                chimahon.novel.audio.AudioScreen(
                     bookKey = book.folder ?: book.id,
                     isLocalBook = readyVm.isLocalBook,
                     settings = currentSettings,
@@ -556,12 +556,12 @@ fun ReaderScreen(
                     bookCueText = readyVm::bookCueText,
                     onToolbarHeight = { toolbarHeight = it },
                     onBookController = { bookAudio = it },
-                    onFollow = readyVm::followAudiobookCue,
+                    onFollow = readyVm::followAudioCue,
                     onLookup = onLookupRequested,
                     onDismissPopup = onDismissPopupRequested,
                     onClose = {
                         onDismissPopupRequested()
-                        showAudiobook = false
+                        showAudio = false
                     },
                 )
             }
@@ -616,8 +616,8 @@ private fun ReaderBottomBar(
     contentColor: Int,
     onToggleHud: () -> Unit,
     onToggleFocusMode: () -> Unit,
-    audiobooksEnabled: Boolean,
-    onOpenAudiobook: () -> Unit,
+    audioEnabled: Boolean,
+    onOpenAudio: () -> Unit,
     onOpenChapters: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenStatistics: () -> Unit,
@@ -642,11 +642,11 @@ private fun ReaderBottomBar(
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (audiobooksEnabled) {
-                IconButton(onClick = onOpenAudiobook) {
+            if (audioEnabled) {
+                IconButton(onClick = onOpenAudio) {
                     Icon(
                         Icons.Outlined.Headphones,
-                        contentDescription = "Audiobook",
+                        contentDescription = "Audio",
                         tint = Color(contentColor)
                     )
                 }

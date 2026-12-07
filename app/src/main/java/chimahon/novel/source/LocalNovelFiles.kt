@@ -19,7 +19,7 @@ import java.util.UUID
  *
  * SAF (manga/anime parity): the storage base is a document tree that often
  * has no raw file path, so every File-based lookup has a UniFile twin.
- * Public book folders hold the EPUB and optional audiobook files. Extraction lives in the private
+ * Public book folders hold the EPUB and optional audio files. Extraction lives in the private
  * cache (see [ensureExtracted]), so the whole File-based engine (parser,
  * reader, downloads) keeps working unchanged on any scheme. Cache dirs are
  * named by stableId, keeping DB/URL identity intact.
@@ -91,13 +91,13 @@ object LocalNovelFiles {
     }
 
     /**
-     * Removes extracted content while preserving top-level EPUB and audiobook files. Best-effort per entry; true when anything was removed.
+     * Removes extracted content while preserving top-level EPUB and audio files. Best-effort per entry; true when anything was removed.
      */
     internal fun pruneExtractedFiles(dir: UniFile, retainedEpub: String? = null, context: Context? = null): Boolean {
         var pruned = false
         for ((name, file) in dir.recoverOverwrites(context)) {
             val keepEpub = if (retainedEpub == null) name.endsWith(".epub", true) else name == retainedEpub
-            if (keepEpub || isAudiobookFile(name) || name.startsWith(".chimahon-import-")) continue
+            if (keepEpub || isAudioFile(name) || name.startsWith(".chimahon-import-")) continue
             if (runCatching { file.delete() }.getOrDefault(false)) {
                 pruned = true
                 if (name.endsWith(".epub", true)) dir.findFile(importMarker(name))?.delete()
@@ -121,7 +121,7 @@ object LocalNovelFiles {
         // Earlier consolidation could leave the entire legacy extraction to protect a recording.
         // When the public edition exists, use it even on installations that already migrated.
         val legacyWithMedia = readable != null && direct.parentFile == BookStorage.getBooksDirectory(context) &&
-            direct.listFiles()?.any { it.isFile && isAudiobookFile(it.name) } == true
+            direct.listFiles()?.any { it.isFile && isAudioFile(it.name) } == true
         if (readable != null && direct != extractedCacheDir(context, stableId) && !legacyWithMedia) return readable
         return ensureExtracted(context, stableId) ?: readable
     }

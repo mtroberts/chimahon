@@ -1,14 +1,14 @@
-package chimahon.novel.audiobook
+package chimahon.novel.audio
 
 import org.jsoup.Jsoup
 
-internal fun audiobookBody(html: String) = Jsoup.parse(html).body().apply {
+internal fun audioBody(html: String) = Jsoup.parse(html).body().apply {
     select("rt,rp,script,style").remove()
 }
 
 /** Matches locally available book text to cue indices. Audio and timing stay attached to the original cue. */
 internal class BookCueText(lines: List<SrtLine>) {
-    private val keys = lines.map { it.text.audiobookMatchText() }
+    private val keys = lines.map { it.text.audioMatchText() }
     private val indices = keys.indices.filter { keys[it].isNotEmpty() }.groupBy { keys[it] }
     private val byPrefix = indices.keys.groupBy { it.take(4) }
     private val prefixLengths = byPrefix.keys.map { it.length }.distinct()
@@ -16,7 +16,7 @@ internal class BookCueText(lines: List<SrtLine>) {
     private val between = mutableMapOf<Int, String?>()
 
     fun addChapter(html: String) {
-        val body = audiobookBody(html)
+        val body = audioBody(html)
         for (node in body.getAllElements().flatMap { it.textNodes() }) {
             if ('\n' in node.wholeText) node.text(node.wholeText.replace('\n', ' '))
         }
@@ -30,14 +30,14 @@ internal class BookCueText(lines: List<SrtLine>) {
             val right = indices[key]?.singleOrNull()
             if (left != null && right == left + 2 && middle.isNotEmpty()) {
                 val cue = keys[left + 1]
-                val passage = middle.audiobookMatchText()
+                val passage = middle.audioMatchText()
                 if (passage.length in maxOf(1, cue.length / 2)..(cue.length * 2) &&
                     (cue.commonPrefixWith(passage).length >= 2 || cue.commonSuffixWith(passage).length >= 2)
                 ) {
                     between.record(left + 1, middle)
                 }
             }
-            previous = middle.audiobookMatchText()
+            previous = middle.audioMatchText()
             middle = line
         }
     }

@@ -1,8 +1,8 @@
-package chimahon.novel.audiobook
+package chimahon.novel.audio
 
 import chimahon.novel.data.readLimited
 
-/** One subtitle line: text plus its time span in the audiobook, in milliseconds. */
+/** One subtitle line: text plus its time span in the audio, in milliseconds. */
 data class SrtLine(
     val index: Int,
     val startMs: Long,
@@ -12,16 +12,16 @@ data class SrtLine(
 
 internal val cueSeparators = Regex("""[\s\p{Z}\p{P}]+""")
 
-internal fun String.audiobookMatchText(): String = replace(cueSeparators, "")
+internal fun String.audioMatchText(): String = replace(cueSeparators, "")
 
 internal fun List<SrtLine>.cueAt(sentence: String, offset: Int, activeIndex: Int): SrtLine? {
     if (isEmpty() || offset !in sentence.indices) return null
-    val text = sentence.audiobookMatchText()
-    val position = sentence.substring(0, offset).audiobookMatchText().length
+    val text = sentence.audioMatchText()
+    val position = sentence.substring(0, offset).audioMatchText().length
     if (position >= text.length) return null
 
     fun matches(cue: SrtLine): Boolean {
-        val fragment = cue.text.audiobookMatchText()
+        val fragment = cue.text.audioMatchText()
         if (fragment.isEmpty()) return false
         if (text in fragment) return true
         val start = text.indexOf(fragment)

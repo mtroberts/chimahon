@@ -9,10 +9,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import chimahon.novel.audiobook.SrtLine
-import chimahon.novel.audiobook.BookCueText
-import chimahon.novel.audiobook.audiobookBody
-import chimahon.novel.audiobook.audiobookMatchText
+import chimahon.novel.audio.SrtLine
+import chimahon.novel.audio.BookCueText
+import chimahon.novel.audio.audioBody
+import chimahon.novel.audio.audioMatchText
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.BookStorage
 import chimahon.novel.data.Bookmark
@@ -1286,11 +1286,11 @@ class ReaderViewModel(
         return "file://${File(baseDir, href).absolutePath.replace("\\", "/")}"
     }
 
-    private val audiobookChapters = object : LruCache<Int, String>(2 * 1024 * 1024) {
+    private val audioChapters = object : LruCache<Int, String>(2 * 1024 * 1024) {
         override fun sizeOf(key: Int, value: String) = value.length.coerceAtLeast(1)
     }
-    private var audiobookSearch: Job? = null
-    private var audiobookTarget: Int? = null
+    private var audioSearch: Job? = null
+    private var audioTarget: Int? = null
 
     suspend fun bookCueText(lines: List<SrtLine>): Map<Int, String> = withContext(Dispatchers.IO) {
         val text = BookCueText(lines)
@@ -1301,18 +1301,18 @@ class ReaderViewModel(
         text.result()
     }
 
-    fun followAudiobookCue(cue: SrtLine?, before: String, after: String) {
-        audiobookSearch?.cancel()
+    fun followAudioCue(cue: SrtLine?, before: String, after: String) {
+        audioSearch?.cancel()
         val command = WebViewCommand.FollowCue(cue?.text, cue?.index ?: -1, before.takeLast(128), after.take(128))
         bridge.send(command)
         if (cue == null) {
-            audiobookTarget = null
+            audioTarget = null
             return
         }
         val current = index
-        val needle = cue.text.audiobookMatchText()
+        val needle = cue.text.audioMatchText()
         if (needle.isEmpty()) return
-        audiobookSearch = scope.launch {
+        audioSearch = scope.launch {
             val target = withContext(Dispatchers.IO) {
                 val indices = document.linearSpineItems.indices
                 val candidates = sequence {
@@ -1324,21 +1324,21 @@ class ReaderViewModel(
                 }
                 candidates.firstOrNull { i ->
                     currentCoroutineContext().ensureActive()
-                    val text = audiobookChapters[i] ?: run {
+                    val text = audioChapters[i] ?: run {
                         val html = document.contentOverride[i] ?: readPackageFile(i) ?: return@firstOrNull false
-                        val body = audiobookBody(html)
-                        body.wholeText().audiobookMatchText().also {
-                            if (abs(i - current) <= 1 || needle in it) audiobookChapters.put(i, it)
+                        val body = audioBody(html)
+                        body.wholeText().audioMatchText().also {
+                            if (abs(i - current) <= 1 || needle in it) audioChapters.put(i, it)
                         }
                     }
                     needle in text
                 }
             }
-            if (target != null && target != index && target != audiobookTarget) {
-                audiobookTarget = target
+            if (target != null && target != index && target != audioTarget) {
+                audioTarget = target
                 jumpToChapter(target)
             } else if (target == index) {
-                audiobookTarget = null
+                audioTarget = null
             }
         }
     }

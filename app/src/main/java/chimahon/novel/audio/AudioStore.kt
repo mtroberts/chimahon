@@ -1,4 +1,4 @@
-package chimahon.novel.audiobook
+package chimahon.novel.audio
 
 import android.content.Context
 import androidx.core.util.AtomicFile
@@ -11,16 +11,16 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.WeakHashMap
 
-/** How lines react when the dial lands on them. */
+/** How playback responds when a line is selected. */
 enum class PlayMode(val label: String, val description: String) {
     CONTINUOUS("Continuous", "Keep playing through the following lines."),
     ALL("Each line", "Play the selected line, then pause."),
     MANUAL("Manual", "Browse silently. Press Play to hear the selected line."),
 }
 
-/** Everything remembered about a book's audiobook. Stored as one small JSON file. */
+/** Everything remembered about a book's audio. Stored as one small JSON file. */
 @Serializable
-data class AudiobookState(
+data class AudioState(
     val audioUri: String? = null,
     val srtUri: String? = null,
     val audioName: String? = null,
@@ -33,7 +33,7 @@ data class AudiobookState(
     val positionMs: Long? = null,
 )
 
-object AudiobookStore {
+object AudioStore {
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -49,21 +49,21 @@ object AudiobookStore {
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     // Deleting a book invalidates its open readers, including late saves from release().
     internal class Session(val bookKey: String)
-    private val pending = WeakHashMap<Session, AudiobookState?>()
+    private val pending = WeakHashMap<Session, AudioState?>()
 
     @Synchronized
     internal fun open(bookKey: String): Session =
         pending.keys.firstOrNull { it.bookKey == bookKey } ?: Session(bookKey).also { pending[it] = null }
 
-    suspend fun load(context: Context, bookKey: String): AudiobookState = withContext(writer) {
+    suspend fun load(context: Context, bookKey: String): AudioState = withContext(writer) {
         val file = fileFor(context, bookKey)
-        runCatching { json.decodeFromString<AudiobookState>(AtomicFile(file).readFully().decodeToString()) }
-            .getOrDefault(AudiobookState())
+        runCatching { json.decodeFromString<AudioState>(AtomicFile(file).readFully().decodeToString()) }
+            .getOrDefault(AudioState())
             .let { if (it.mode == "QUOTES") it.copy(mode = PlayMode.MANUAL.name) else it }
     }
 
     @Synchronized
-    internal fun save(context: Context, session: Session, state: AudiobookState) {
+    internal fun save(context: Context, session: Session, state: AudioState) {
         if (session !in pending) return
         val app = context.applicationContext
         if (pending.put(session, state) != null) return
@@ -78,12 +78,12 @@ object AudiobookStore {
     suspend fun delete(context: Context, bookKeys: Set<String>) {
         if (bookKeys.isEmpty()) return
         withContext(writer + NonCancellable) {
-            synchronized(this@AudiobookStore) { pending.keys.removeAll { it.bookKey in bookKeys } }
+            synchronized(this@AudioStore) { pending.keys.removeAll { it.bookKey in bookKeys } }
             for (key in bookKeys) AtomicFile(fileFor(context, key)).delete()
         }
     }
 
-    private fun write(context: Context, bookKey: String, state: AudiobookState) {
+    private fun write(context: Context, bookKey: String, state: AudioState) {
         runCatching {
             val bytes = json.encodeToString(state).encodeToByteArray()
             val file = AtomicFile(fileFor(context, bookKey))

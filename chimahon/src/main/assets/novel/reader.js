@@ -11,7 +11,7 @@ window.hoshiReader = {
 
     followCue: function(text, index, before = '', after = '') {
         const highlights = window.CSS?.highlights;
-        highlights?.delete('audiobook');
+        highlights?.delete('audio');
         if (!text) {
             this.audioCursor = null;
             return false;
@@ -65,13 +65,13 @@ window.hoshiReader = {
         range.setStart(first[0], first[1]);
         range.setEnd(last[0], last[1] + 1);
         if (highlights) {
-            if (!document.getElementById('chimahon-audiobook-style')) {
+            if (!document.getElementById('chimahon-audio-style')) {
                 const style = document.createElement('style');
-                style.id = 'chimahon-audiobook-style';
-                style.textContent = '::highlight(audiobook) { background: #ffe082; color: #212121; }';
+                style.id = 'chimahon-audio-style';
+                style.textContent = '::highlight(audio) { background: #ffe082; color: #212121; }';
                 document.head.appendChild(style);
             }
-            highlights.set('audiobook', new Highlight(range));
+            highlights.set('audio', new Highlight(range));
         }
         const rect = this.getRect(range);
         if (this.continuousMode) {

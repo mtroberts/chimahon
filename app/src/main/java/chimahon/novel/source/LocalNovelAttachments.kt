@@ -9,7 +9,7 @@ import java.util.zip.ZipFile
 
 internal val audioExtensions = setOf("audio", "mp3", "m4b", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "mp4", "webm", "amr", "3gp")
 
-internal fun isAudiobookFile(name: String?): Boolean {
+internal fun isAudioFile(name: String?): Boolean {
     val extension = name?.substringAfterLast('.', "")?.lowercase()
     return extension != null && (extension == "srt" || extension in audioExtensions)
 }
@@ -41,7 +41,7 @@ internal fun UniFile.recoverOverwrites(context: Context? = null): List<Pair<Stri
     val named = files.map { checkNotNull(it.name) { "Missing novel file name" } to it }
     val backups = named.mapNotNull { (name, file) ->
         backupName.matchEntire(name)?.destructured?.let { (target, id) ->
-            if (isAudiobookFile(target)) Triple(target, id, file) else null
+            if (isAudioFile(target)) Triple(target, id, file) else null
         }
     }
     val markers = named.mapNotNull { (name, file) ->
@@ -75,7 +75,7 @@ internal fun UniFile.recoverOverwrites(context: Context? = null): List<Pair<Stri
 internal fun File.userAttachments(): List<File> {
     if (!exists()) return emptyList()
     val files = checkNotNull(listFiles())
-    val media = files.filter { it.isFile && isAudiobookFile(it.name) }
+    val media = files.filter { it.isFile && isAudioFile(it.name) }
     if (media.isEmpty()) return media
     val archive = files.firstOrNull { it.name == "$name.epub" }
         ?: files.singleOrNull { it.isFile && it.extension.equals("epub", true) }

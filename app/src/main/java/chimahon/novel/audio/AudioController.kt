@@ -1,4 +1,4 @@
-package chimahon.novel.audiobook
+package chimahon.novel.audio
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -39,13 +39,13 @@ import kotlin.coroutines.resumeWithException
  * Must be created and used on the main thread ([scope] should be a main-thread scope,
  * e.g. the one from rememberCoroutineScope()).
  */
-class AudiobookController(
+class AudioController(
     private val context: Context,
     private val bookKey: String,
     private val isLocalBook: Boolean,
     private val scope: CoroutineScope,
 ) {
-    var state by mutableStateOf(AudiobookState())
+    var state by mutableStateOf(AudioState())
         private set
     var lines by mutableStateOf<List<SrtLine>>(emptyList())
         private set
@@ -92,19 +92,19 @@ class AudiobookController(
         }
     }
 
-    var draft by mutableStateOf<AudiobookState?>(null)
+    var draft by mutableStateOf<AudioState?>(null)
         private set
 
-    private val storeSession = AudiobookStore.open(bookKey)
+    private val storeSession = AudioStore.open(bookKey)
     private val restoreJob: Job
     private var restored = false
 
     init {
         loading = true
         restoreJob = scope.launch {
-            val saved = AudiobookStore.load(context, bookKey)
+            val saved = AudioStore.load(context, bookKey)
             state = if (saved.audioUri == null && saved.srtUri == null) {
-                saved.copy(speed = Injekt.get<NovelLibraryPreferences>().audiobookDefaultSpeed().get())
+                saved.copy(speed = Injekt.get<NovelLibraryPreferences>().audioDefaultSpeed().get())
             } else {
                 saved
             }
@@ -139,14 +139,14 @@ class AudiobookController(
         loading = false
     }
 
-    internal var conflicts by mutableStateOf<List<AudiobookConflict>>(emptyList())
+    internal var conflicts by mutableStateOf<List<AudioConflict>>(emptyList())
         private set
 
     internal fun dismissOverwrite() {
         conflicts = emptyList()
     }
 
-    internal fun confirmOverwrite(replace: Set<AudiobookConflict>) {
+    internal fun confirmOverwrite(replace: Set<AudioConflict>) {
         val decisions = conflicts.associateWith { it in replace }
         dismissOverwrite()
         load(draft ?: state, manual = true, decisions = decisions)
@@ -179,22 +179,22 @@ class AudiobookController(
     private data class Recovery(val rejected: Set<String>, val restoreLinkedFiles: Boolean)
 
     private fun load(
-        selection: AudiobookState?,
+        selection: AudioState?,
         manual: Boolean = false,
         recovery: Recovery? = null,
-        decisions: Map<AudiobookConflict, Boolean>? = null,
+        decisions: Map<AudioConflict, Boolean>? = null,
     ) {
         pause()
         loading = true
         error = null
         loadJob?.cancel()
         loadJob = scope.launch {
-            val transaction = AudiobookCopy()
+            val transaction = AudioCopy()
             var opening: String? = null
             LocalNovelFiles.mutationLock.lock()
             try {
                 val candidate = withContext(Dispatchers.IO) {
-                    val folder = audiobookFolder(context, bookKey)
+                    val folder = audioFolder(context, bookKey)
                     when {
                         selection == null -> {
                             val rejected = recovery?.rejected.orEmpty()
@@ -206,7 +206,7 @@ class AudiobookController(
                                 rejected = rejected,
                             )
                         }
-                        manual && isLocalBook && Injekt.get<NovelLibraryPreferences>().copyAudiobookFiles().get() -> {
+                        manual && isLocalBook && Injekt.get<NovelLibraryPreferences>().copyAudioFiles().get() -> {
                             checkNotNull(folder) { "Book folder unavailable" }
                             folder.copySelection(context, selection, transaction, decisions)
                         }
@@ -257,7 +257,7 @@ class AudiobookController(
                 }
                 draft = null
                 ready = true
-            } catch (prompt: ConfirmAudiobookOverwrite) {
+            } catch (prompt: ConfirmAudioOverwrite) {
                 conflicts = prompt.files
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -268,7 +268,7 @@ class AudiobookController(
                     load(null, recovery = Recovery(recovery?.rejected.orEmpty() + failed, restoreLinks))
                     return@launch
                 }
-                error = "Could not open audiobook. ${e.localizedMessage.orEmpty()}"
+                error = "Could not open audio. ${e.localizedMessage.orEmpty()}"
             } finally {
                 try {
                     if (transaction.created.isNotEmpty()) {
@@ -326,7 +326,7 @@ class AudiobookController(
             }
             .build()
         if (audioManager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            Toast.makeText(context, "Audiobook playback is unavailable right now.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Audio playback is unavailable right now.", Toast.LENGTH_SHORT).show()
             return false
         }
         focusRequest = request
@@ -372,10 +372,10 @@ class AudiobookController(
             mp.seekTo(startMs, MediaPlayer.SEEK_CLOSEST)
             watchdogJob = scope.launch {
                 delay(SEEK_TIMEOUT_MS)
-                playbackFailed("Timed out seeking in the audiobook. Reopen the audio to retry.")
+                playbackFailed("Timed out seeking in the audio. Reopen the audio to retry.")
             }
         } catch (e: IllegalStateException) {
-            playbackFailed("Could not seek in the audiobook (${e.message})")
+            playbackFailed("Could not seek in the audio (${e.message})")
         }
     }
 
@@ -419,7 +419,7 @@ class AudiobookController(
                 val position = try {
                     mp.currentPosition
                 } catch (e: IllegalStateException) {
-                    playbackFailed("Could not read the audiobook position (${e.message})")
+                    playbackFailed("Could not read the audio position (${e.message})")
                     break
                 }
                 if (mode == PlayMode.CONTINUOUS) {
@@ -467,7 +467,7 @@ class AudiobookController(
         resumeOnPlay = canResume
     }
 
-    /** Previous/next buttons: move the dial by [delta] lines, obeying the play mode. */
+    /** Previous/next buttons: move by [delta] lines, obeying the play mode. */
     fun step(delta: Int) {
         val target = (activeIndex + delta).coerceIn(0, (lines.size - 1).coerceAtLeast(0))
         if (target != activeIndex) jumpTo(target)
@@ -486,9 +486,9 @@ class AudiobookController(
         }
     }
 
-    // ---------------------------------------------------------------- dial events
+    // ---------------------------------------------------------------- line selection
 
-    /** The dial stopped on [index]. Plays it if the mode says so and it is a new line. */
+    /** Scrolling settled on line [index]. Plays it if the mode says so and it is a new line. */
     fun onSettled(index: Int) {
         if (index != activeIndex) jumpTo(index)
     }
@@ -561,14 +561,14 @@ class AudiobookController(
     /** Cuts the audio of [line] (with a little padding) for the Anki sentence-audio field. */
     fun sentenceAudioProvider(line: SrtLine): LazyAnkiSentenceAudioProvider? {
         val audio = state.audioUri?.let(Uri::parse) ?: return null
-        return audiobookSentenceAudioProvider(context.applicationContext, audio, line)
+        return novelSentenceAudioProvider(context.applicationContext, audio, line)
     }
 
     // ---------------------------------------------------------------- lifecycle
 
     private fun persist() {
         state = state.copy(lineIndex = activeIndex)
-        AudiobookStore.save(context, storeSession, state)
+        AudioStore.save(context, storeSession, state)
     }
 
     private fun releasePlayer() {
@@ -583,7 +583,7 @@ class AudiobookController(
         isPlaying = false
     }
 
-    /** Call when the dial is closed. Saves position and frees the player. */
+    /** Call when the audio reader closes. Saves position and frees the player. */
     fun release() {
         restoreJob.cancel()
         loadJob?.cancel()

@@ -36,7 +36,7 @@ import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
-import chimahon.novel.audiobook.AudiobookStore
+import chimahon.novel.audio.AudioStore
 import chimahon.novel.manager.NovelSourceManager
 import chimahon.novel.ui.detail.SourceChapterBookBuilder
 import eu.kanade.presentation.browse.novel.components.NovelSourceIcon
@@ -274,7 +274,7 @@ private class ClearNovelDatabaseScreenModel : StateScreenModel<ClearNovelDatabas
         // Local EPUBs outlive their database rows. Source books are owned by the source entry.
         val removedSourceBooks = selected.filter { it.source != Novel.LOCAL_SOURCE_ID && it.id !in remainingIds }
             .mapTo(mutableSetOf()) { SourceChapterBookBuilder.bookId(it.source, it.url.ifBlank { it.title }) }
-        AudiobookStore.delete(context, removedSourceBooks)
+        AudioStore.delete(context, removedSourceBooks)
         reload(remaining)
     }
 

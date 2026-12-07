@@ -1,4 +1,4 @@
-package chimahon.novel.audiobook
+package chimahon.novel.audio
 
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test

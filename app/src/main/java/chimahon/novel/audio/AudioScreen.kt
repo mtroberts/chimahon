@@ -1,4 +1,4 @@
-package chimahon.novel.audiobook
+package chimahon.novel.audio
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -120,7 +120,7 @@ private class AlignGuard {
 }
 
 /**
- * Full-screen audiobook dial, shown on top of the EPUB reader.
+ * Audio reader, shown on top of the EPUB reader.
  *
  * The list of subtitle lines scrolls under a fixed viewer strip. The line sitting on the
  * strip is the active one: when the list stops, the audio seeks to that line, plays it and
@@ -130,7 +130,7 @@ private class AlignGuard {
  *   line, the tapped offset inside the line, and the anchor box (x, y, w, h) in window pixels.
  */
 @Composable
-fun AudiobookScreen(
+fun AudioScreen(
     bookKey: String,
     isLocalBook: Boolean,
     title: String,
@@ -141,13 +141,13 @@ fun AudiobookScreen(
     onFollow: (SrtLine?, String, String) -> Unit,
     bookCueText: suspend (List<SrtLine>) -> Map<Int, String>,
     onToolbarHeight: (Int) -> Unit,
-    onBookController: (AudiobookController?) -> Unit,
+    onBookController: (AudioController?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val controller = remember(bookKey, isLocalBook) { AudiobookController(context, bookKey, isLocalBook, scope) }
+    val controller = remember(bookKey, isLocalBook) { AudioController(context, bookKey, isLocalBook, scope) }
     val bookView = controller.state.readAlong
     var menuOpen by remember { mutableStateOf(false) }
     val playingView = controller.ready && controller.draft == null && controller.error == null && !controller.loading
@@ -177,7 +177,7 @@ fun AudiobookScreen(
         }
     }
     if (controller.conflicts.isNotEmpty()) {
-        var overwrite by remember(controller.conflicts) { mutableStateOf(emptySet<AudiobookConflict>()) }
+        var overwrite by remember(controller.conflicts) { mutableStateOf(emptySet<AudioConflict>()) }
         AlertDialog(
             onDismissRequest = controller::dismissOverwrite,
             title = { Text("Overwrite existing files?") },
@@ -242,7 +242,7 @@ fun AudiobookScreen(
                     modifier = Modifier.weight(1f),
                 )
                 controller.loading || !controller.ready -> LoadingScreen(Modifier.weight(1f).fillMaxWidth())
-                !bookView -> Dial(
+                !bookView -> LineByLineView(
                     controller = controller,
                     fontFamily = fontFamily,
                     fontSize = settings.fontSize.toFloat(),
@@ -276,7 +276,7 @@ fun AudiobookScreen(
                     )
                     Box {
                         IconButton(onClick = { menuOpen = true }, enabled = !controller.loading) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "Audiobook options")
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Audio options")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("Change files") }, onClick = {
@@ -298,7 +298,7 @@ fun AudiobookScreen(
 // ------------------------------------------------------------------ setup
 
 @Composable
-private fun SetupPane(controller: AudiobookController, modifier: Modifier = Modifier) {
+private fun SetupPane(controller: AudioController, modifier: Modifier = Modifier) {
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) controller.setAudio(uri)
     }
@@ -339,16 +339,16 @@ private fun SetupPane(controller: AudiobookController, modifier: Modifier = Modi
             Button(
                 enabled = files.audioUri != null && files.srtUri != null,
                 onClick = controller::applyFiles,
-            ) { Text("Open audiobook") }
+            ) { Text("Open audio") }
         }
     }
 }
 
-// ------------------------------------------------------------------ dial
+// ------------------------------------------------------------------ line-by-line view
 
 @Composable
-private fun Dial(
-    controller: AudiobookController,
+private fun LineByLineView(
+    controller: AudioController,
     fontFamily: FontFamily?,
     fontSize: Float,
     lineHeight: Float,
@@ -476,7 +476,7 @@ private fun Dial(
                 val fog by animateFloatAsState(target, label = "fog")
 
                 val displayText = controller.readingLines[index].text
-                DialLine(
+                LineByLineItem(
                     text = displayText,
                     fontFamily = fontFamily,
                     fontSize = fontSize,
@@ -533,7 +533,7 @@ private fun wordFrom(text: String, offset: Int): String {
 }
 
 @Composable
-private fun DialLine(
+private fun LineByLineItem(
     text: String,
     fontFamily: FontFamily?,
     fontSize: Float,
@@ -588,10 +588,10 @@ private fun DialLine(
 // ------------------------------------------------------------------ controls
 
 @Composable
-private fun Controls(controller: AudiobookController) {
+private fun Controls(controller: AudioController) {
     val expanded = controller.state.optionsExpanded
     if (expanded) {
-        ReaderSettingsSheet("Audiobook", onDismiss = { controller.setOptionsExpanded(false) }) {
+        ReaderSettingsSheet("Audio", onDismiss = { controller.setOptionsExpanded(false) }) {
             ReaderSettingsChoice("View", listOf("Reader", "Line-by-line"), if (controller.state.readAlong) 0 else 1) {
                 controller.setReadAlong(it == 0)
             }
@@ -633,7 +633,7 @@ private fun Controls(controller: AudiobookController) {
                         .heightIn(min = 48.dp)
                         .combinedClickable(
                             role = Role.Button,
-                            onClickLabel = if (expanded) "Close audiobook options" else "Open audiobook options",
+                            onClickLabel = if (expanded) "Close audio options" else "Open audio options",
                             onClick = { controller.setOptionsExpanded(!expanded) },
                             onLongClick = { controller.setOptionsExpanded(true) },
                         ),
@@ -683,7 +683,7 @@ private fun Controls(controller: AudiobookController) {
                         )
                     }
                 }
-                AudiobookSpeedControl(controller.state.speed, controller::setSpeed, Modifier.weight(1f))
+                AudioSpeedControl(controller.state.speed, controller::setSpeed, Modifier.weight(1f))
             }
         }
     }

@@ -1,4 +1,4 @@
-package chimahon.novel.audiobook
+package chimahon.novel.audio
 
 import android.widget.Toast
 import androidx.compose.foundation.combinedClickable
@@ -25,7 +25,7 @@ import uy.kohesive.injekt.api.get
 import kotlin.math.roundToInt
 
 @Composable
-internal fun AudiobookSpeedControl(speed: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier) {
+internal fun AudioSpeedControl(speed: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val percent = (speed * 100).roundToInt()
     val hint = "Hold to make default"
@@ -41,10 +41,10 @@ internal fun AudiobookSpeedControl(speed: Float, onChange: (Float) -> Unit, modi
             modifier = Modifier.heightIn(min = 48.dp).combinedClickable(
                 role = Role.Button,
                 onClick = { Toast.makeText(context, hint, Toast.LENGTH_SHORT).show() },
-                onLongClickLabel = "Make default audiobook speed",
+                onLongClickLabel = "Make default audio speed",
                 onLongClick = {
-                    Injekt.get<NovelLibraryPreferences>().audiobookDefaultSpeed().set(speed)
-                    Toast.makeText(context, "Default audiobook speed: ${speed}×", Toast.LENGTH_SHORT).show()
+                    Injekt.get<NovelLibraryPreferences>().audioDefaultSpeed().set(speed)
+                    Toast.makeText(context, "Default audio speed: ${speed}×", Toast.LENGTH_SHORT).show()
                 },
             ),
             contentAlignment = Alignment.Center,

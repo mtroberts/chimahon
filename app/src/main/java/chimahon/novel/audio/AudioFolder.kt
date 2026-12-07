@@ -1,4 +1,4 @@
-package chimahon.novel.audiobook
+package chimahon.novel.audio
 
 import android.content.Context
 import chimahon.novel.data.BookStorage
@@ -8,7 +8,7 @@ import chimahon.novel.source.recoverOverwrites
 import com.hippo.unifile.UniFile
 import java.io.File
 
-internal fun audiobookFolder(context: Context, key: String): UniFile? {
+internal fun audioFolder(context: Context, key: String): UniFile? {
     if (key.isBlank() || key in setOf(".", "..") || File(key).name != key) return null
     val publicRoot = if (BookStorage.isSourceBook(key)) null else LocalNovelFiles.publicRootUni(context)
     val folder = publicRoot?.findFile(key)?.takeIf { it.isDirectory }
@@ -17,7 +17,7 @@ internal fun audiobookFolder(context: Context, key: String): UniFile? {
     return folder
 }
 
-internal fun matchAudiobookFiles(
+internal fun matchAudioFiles(
     names: Collection<String>,
     previousAudio: String? = null,
     previousSrt: String? = null,
@@ -45,11 +45,11 @@ internal fun matchAudiobookFiles(
 }
 
 internal fun UniFile.discover(
-    state: AudiobookState,
+    state: AudioState,
     survivingAudio: Boolean = false,
     survivingSrt: Boolean = false,
     rejected: Set<String> = emptySet(),
-): AudiobookState? {
+): AudioState? {
     val files = listFiles().orEmpty().filter { it.isFile && it.uri.toString() !in rejected }
     val uris = files.sortedByDescending { it.uri.toString() }.mapNotNull { file -> file.name?.let { it to file.uri.toString() } }.toMap().toMutableMap()
     fun previous(uri: String?, name: String?, survives: Boolean): String? {
@@ -64,6 +64,6 @@ internal fun UniFile.discover(
     val lastAudio = previous(state.audioUri, state.audioName, survivingAudio)
     val lastSrt = previous(state.srtUri, state.srtName, survivingSrt)
     val epub = LocalNovelFiles.sourceEpub(files)?.name
-    val (audio, srt) = matchAudiobookFiles(uris.keys, lastAudio, lastSrt, epub, name) ?: return null
+    val (audio, srt) = matchAudioFiles(uris.keys, lastAudio, lastSrt, epub, name) ?: return null
     return state.copy(audioUri = uris.getValue(audio), audioName = audio, srtUri = uris.getValue(srt), srtName = srt)
 }
