@@ -101,7 +101,12 @@ class AudiobookController(
     init {
         loading = true
         restoreJob = scope.launch {
-            state = AudiobookStore.load(context, bookKey, Injekt.get<NovelLibraryPreferences>().audiobookDefaultSpeed().get())
+            val saved = AudiobookStore.load(context, bookKey)
+            state = if (saved.audioUri == null && saved.srtUri == null) {
+                saved.copy(speed = Injekt.get<NovelLibraryPreferences>().audiobookDefaultSpeed().get())
+            } else {
+                saved
+            }
             restored = true
             activeIndex = state.lineIndex.coerceAtLeast(0)
             if (hasFiles) {
@@ -582,7 +587,7 @@ class AudiobookController(
         restoreJob.cancel()
         loadJob?.cancel()
         pause()
-        if (restored) persist()
+        if (restored && hasFiles) persist()
         releasePlayer()
     }
 

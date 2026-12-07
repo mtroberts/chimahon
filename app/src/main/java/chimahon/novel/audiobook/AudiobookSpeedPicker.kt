@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,13 +48,13 @@ internal fun AudiobookSpeedPicker(speed: Float, onChange: (Float) -> Unit, modif
     var open by remember { mutableStateOf(false) }
     val saved = speed.toString() in values
     val holdLabel = if (saved) "Set default speed" else "Save speed preset"
-    val onHold = {
-        val message = if (speed.toString() in presets.get()) {
-            default.set(speed)
-            "Default audiobook speed: ${speed}×"
+    fun saveOrSetDefault(rate: Float) {
+        val message = if (rate.toString() in presets.get()) {
+            default.set(rate)
+            "Default audiobook speed: ${rate}×"
         } else {
-            presets.set(presets.get() + speed.toString())
-            "Saved ${speed}×"
+            presets.set(presets.get() + rate.toString())
+            "Saved ${rate}×"
         }
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
@@ -67,7 +66,7 @@ internal fun AudiobookSpeedPicker(speed: Float, onChange: (Float) -> Unit, modif
                 onClickLabel = "Change playback speed",
                 onClick = { open = true },
                 onLongClickLabel = holdLabel,
-                onLongClick = onHold,
+                onLongClick = { saveOrSetDefault(speed) },
             ),
             contentAlignment = Alignment.Center,
         ) {
@@ -88,7 +87,7 @@ internal fun AudiobookSpeedPicker(speed: Float, onChange: (Float) -> Unit, modif
                         onClickLabel = "Close speed picker",
                         onClick = { open = false },
                         onLongClickLabel = holdLabel,
-                        onLongClick = onHold,
+                        onLongClick = { saveOrSetDefault(speed) },
                     ),
                     contentAlignment = Alignment.Center,
                 ) { Text("${speed}×") }
@@ -102,18 +101,26 @@ internal fun AudiobookSpeedPicker(speed: Float, onChange: (Float) -> Unit, modif
                 style = MaterialTheme.typography.bodySmall,
             )
             values.mapNotNull { it.toFloatOrNull() }.filter { it in 0.5f..3f }.sorted().forEach { preset ->
-                DropdownMenuItem(
-                    text = { Text("${preset}×") },
-                    modifier = Modifier.semantics { selected = speed == preset },
-                    trailingIcon = {
-                        if (preset == defaultSpeed) Text("Default", style = MaterialTheme.typography.labelSmall)
-                        if (preset == speed && preset != defaultSpeed) Icon(Icons.Default.Check, contentDescription = null)
-                    },
-                    onClick = {
-                        onChange(preset)
-                        open = false
-                    },
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .semantics { selected = speed == preset }
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClick = {
+                                onChange(preset)
+                                open = false
+                            },
+                            onLongClickLabel = "Set default speed",
+                            onLongClick = { saveOrSetDefault(preset) },
+                        )
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("${preset}×", modifier = Modifier.weight(1f))
+                    if (preset == defaultSpeed) Text("Default", style = MaterialTheme.typography.labelSmall)
+                    if (preset == speed) Icon(Icons.Default.Check, contentDescription = null)
+                }
             }
         }
     }
