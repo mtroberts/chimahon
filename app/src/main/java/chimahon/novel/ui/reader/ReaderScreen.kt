@@ -548,6 +548,7 @@ fun ReaderScreen(
             ReaderThemedArea(currentSettings) {
                 chimahon.novel.audiobook.AudiobookScreen(
                     bookKey = book.folder ?: book.id,
+                    isLocalBook = readyVm.isLocalBook,
                     settings = currentSettings,
                     title = readyVm.document.title().orEmpty(),
                     isPopupActive = isPopupActive,

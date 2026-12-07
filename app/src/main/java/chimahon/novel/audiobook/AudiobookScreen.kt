@@ -132,6 +132,7 @@ private class AlignGuard {
 @Composable
 fun AudiobookScreen(
     bookKey: String,
+    isLocalBook: Boolean,
     title: String,
     settings: ReaderSettings,
     isPopupActive: Boolean,
@@ -146,7 +147,7 @@ fun AudiobookScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val controller = remember(bookKey) { AudiobookController(context, bookKey, scope) }
+    val controller = remember(bookKey, isLocalBook) { AudiobookController(context, bookKey, isLocalBook, scope) }
     val bookView = controller.state.readAlong
     var menuOpen by remember { mutableStateOf(false) }
     val playingView = controller.ready && controller.draft == null && controller.error == null && !controller.loading

@@ -42,7 +42,7 @@ class AudiobookFilesTest {
         val saved = AudiobookState(audioUri = "content://audio", srtUri = "content://original", lineIndex = 12)
         AudiobookStore.save(context, AudiobookStore.open("book"), saved)
 
-        val controller = AudiobookController(context, "book", this)
+        val controller = AudiobookController(context, "book", isLocalBook = true, scope = this)
         withTimeout(5000) {
             while (controller.state != saved) delay(5)
         }

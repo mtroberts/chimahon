@@ -42,6 +42,7 @@ import kotlin.coroutines.resumeWithException
 class AudiobookController(
     private val context: Context,
     private val bookKey: String,
+    private val isLocalBook: Boolean,
     private val scope: CoroutineScope,
 ) {
     var state by mutableStateOf(AudiobookState())
@@ -193,20 +194,19 @@ class AudiobookController(
             LocalNovelFiles.mutationLock.lock()
             try {
                 val candidate = withContext(Dispatchers.IO) {
-                    val folder = audiobookFolder(context, bookKey)
                     when {
                         selection == null -> {
                             val rejected = recovery?.rejected.orEmpty()
                             val restoreLinks = recovery?.restoreLinkedFiles == true
-                            folder?.discover(
+                            audiobookFolder(context, bookKey)?.discover(
                                 state,
                                 survivingAudio = restoreLinks && state.audioUri !in rejected && canRead(state.audioUri),
                                 survivingSrt = restoreLinks && state.srtUri !in rejected && canRead(state.srtUri),
                                 rejected = rejected,
                             )
                         }
-                        manual && Injekt.get<NovelLibraryPreferences>().copyAudiobookFiles().get() -> {
-                            checkNotNull(folder) { "Book folder unavailable" }
+                        manual && isLocalBook && Injekt.get<NovelLibraryPreferences>().copyAudiobookFiles().get() -> {
+                            val folder = checkNotNull(audiobookFolder(context, bookKey)) { "Book folder unavailable" }
                             folder.copySelection(context, selection, transaction, decisions)
                         }
                         else -> selection
