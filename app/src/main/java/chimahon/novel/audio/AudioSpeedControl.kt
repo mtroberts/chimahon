@@ -25,7 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,14 +43,13 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import kotlin.math.roundToInt
 
-private val standardSpeedPercents = listOf(75, 100, 125, 150, 200)
-private const val MAX_CUSTOM_SPEEDS = 8
+private const val MAX_SPEED_PRESETS = 13
 
-internal fun customSpeedPercents(saved: Set<String>): List<Int> = saved
+internal fun speedPresetPercents(saved: Set<String>): List<Int> = saved
     .mapNotNull { entry -> entry.toIntOrNull()?.takeIf { it.toString() == entry } }
-    .filter { it in 50..300 && it !in standardSpeedPercents }
+    .filter { it in 50..300 }
     .sorted()
-    .take(MAX_CUSTOM_SPEEDS)
+    .take(MAX_SPEED_PRESETS)
 
 private fun speedLabel(percent: Int) = "${(percent / 100f).toString().removeSuffix(".0")}×"
 
@@ -56,11 +57,11 @@ private fun speedLabel(percent: Int) = "${(percent / 100f).toString().removeSuff
 internal fun AudioSpeedControl(speed: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val preferences = remember { Injekt.get<NovelLibraryPreferences>() }
-    val presets = remember(preferences) { preferences.audioCustomSpeedPercents() }
+    val presets = remember(preferences) { preferences.audioSpeedPresets() }
     val saved by presets.collectAsState()
-    val custom = remember(saved) { customSpeedPercents(saved) }
-    val choices = (standardSpeedPercents + custom).sorted()
+    val choices = remember(saved) { speedPresetPercents(saved) }
     val percent = (speed * 100).roundToInt()
+    var pendingRemoval by remember(percent, saved) { mutableStateOf<Int?>(null) }
     val hint = "Hold the current speed to make it the default."
     fun notify(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 
@@ -106,31 +107,32 @@ internal fun AudioSpeedControl(speed: Float, onChange: (Float) -> Unit, modifier
             choices.forEach { choice ->
                 key(choice) {
                     val active = percent == choice
-                    fun removePreset() {
-                        presets -= choice.toString()
-                        notify("Removed ${speedLabel(choice)} preset")
-                    }
-
+                    val removing = pendingRemoval == choice
                     AudioSpeedChip(
-                        label = speedLabel(choice),
+                        label = if (removing) "Remove ${speedLabel(choice)}" else speedLabel(choice),
                         active = active,
-                        onClick = { onChange(choice / 100f) },
-                        onLongClickLabel = if (active) "Make default audio speed" else "Remove preset",
-                        onLongClick = when {
-                            active -> ::makeDefault
-                            choice in custom -> ::removePreset
-                            else -> null
+                        onClick = {
+                            pendingRemoval = null
+                            if (removing) presets -= choice.toString() else onChange(choice / 100f)
+                        },
+                        onLongClickLabel = when {
+                            active -> "Make default audio speed"
+                            removing -> "Cancel removal"
+                            else -> "Mark preset for removal"
+                        },
+                        onLongClick = {
+                            if (active) makeDefault() else pendingRemoval = choice.takeUnless { removing }
                         },
                     )
                 }
             }
-            if (percent !in choices && custom.size < MAX_CUSTOM_SPEEDS) {
+            if (percent !in choices && choices.size < MAX_SPEED_PRESETS) {
                 val save = {
                     presets += percent.toString()
                     notify("Saved ${speedLabel(percent)} preset")
                 }
                 AudioSpeedChip(
-                    label = "Save ${speedLabel(percent)}",
+                    label = "+ ${speedLabel(percent)}",
                     active = false,
                     onClick = save,
                     onLongClickLabel = "Save current speed as a preset",
@@ -138,17 +140,12 @@ internal fun AudioSpeedControl(speed: Float, onChange: (Float) -> Unit, modifier
                 )
             }
         }
-        val instructions = buildString {
-            append(hint)
-            if (custom.size >= MAX_CUSTOM_SPEEDS) {
-                append(" Hold an unselected custom preset to remove it and make room for another.")
-            } else {
-                if (percent !in choices) append(" Hold Save to add this preset.")
-                if (custom.isNotEmpty()) append(" Hold an unselected custom preset to remove it.")
-            }
-        }
         Text(
-            instructions,
+            when {
+                pendingRemoval != null -> "Tap Remove to confirm, or hold it again to cancel."
+                choices.size >= MAX_SPEED_PRESETS -> "Hold another speed to remove a preset. $hint"
+                else -> "$hint Hold another speed to remove it."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
