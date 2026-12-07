@@ -105,11 +105,8 @@ class AudioController(
 
     init {
         restoreJob = scope.launch(start = CoroutineStart.LAZY) {
-            val saved = AudioStore.load(context, bookKey)
-            state = if (!saved.filesUnlinked && saved.audioUri == null && saved.srtUri == null) {
-                saved.copy(speed = Injekt.get<NovelLibraryPreferences>().audioDefaultSpeed().get())
-            } else {
-                saved
+            state = AudioStore.load(context, bookKey) {
+                AudioState(speed = Injekt.get<NovelLibraryPreferences>().audioDefaultSpeed().get())
             }
             activeIndex = state.lineIndex.coerceAtLeast(0)
             restored = true
@@ -323,7 +320,14 @@ class AudioController(
                 if (manual || selection == null) {
                     keepAccess(audio)
                     keepAccess(srt)
-                    state = candidate.copy(lineIndex = activeIndex, positionMs = state.positionMs.takeUnless { changed }, filesUnlinked = false, listening = state.listening)
+                    state = state.copy(
+                        audioUri = candidate.audioUri,
+                        audioName = candidate.audioName,
+                        srtUri = candidate.srtUri,
+                        srtName = candidate.srtName,
+                        positionMs = state.positionMs.takeUnless { changed },
+                        filesUnlinked = false,
+                    )
                     persist()
                 }
                 draft = null

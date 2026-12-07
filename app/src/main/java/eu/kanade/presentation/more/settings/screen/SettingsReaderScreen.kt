@@ -113,6 +113,8 @@ object SettingsReaderScreen : SearchableSettings {
                 title = stringResource(MR.strings.pref_page_transitions),
             ),
             SY <-- */
+            getDisplayGroup(readerPreferences = readerPref),
+            getEInkGroup(readerPreferences = readerPref),
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_listening),
                 preferenceItems = persistentListOf(
@@ -141,8 +143,6 @@ object SettingsReaderScreen : SearchableSettings {
                     ),
                 ),
             ),
-            getDisplayGroup(readerPreferences = readerPref),
-            getEInkGroup(readerPreferences = readerPref),
             getReadingGroup(readerPreferences = readerPref),
             getPagedGroup(readerPreferences = readerPref),
             getWebtoonGroup(readerPreferences = readerPref),

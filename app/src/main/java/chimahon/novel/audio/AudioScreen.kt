@@ -501,7 +501,7 @@ internal fun AudioSettings(
     var expanded by remember(active) { mutableStateOf(active) }
     ReaderSettingsDisclosure(stringResource(MR.strings.pref_listening), expanded) { expanded = !expanded }
     if (!expanded) return
-    if (active && controller.ready) {
+    if (controller.filesAvailable) {
         ReaderSettingsChoice("View", listOf("Reader", "Dial"), if (controller.state.lineByLine) 1 else 0) {
             if (controller.state.lineByLine != (it == 1)) onViewChange(it == 1)
         }
@@ -515,7 +515,7 @@ internal fun AudioSettings(
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(MR.strings.pref_novel_audio), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        OutlinedButton(onClick = onChooseFiles, enabled = !controller.loading) {
+        OutlinedButton(onClick = onChooseFiles, enabled = !controller.loading, modifier = Modifier.fillMaxWidth()) {
             Text(if (controller.filesAvailable) "Change audio files" else "Choose audio files")
         }
     }

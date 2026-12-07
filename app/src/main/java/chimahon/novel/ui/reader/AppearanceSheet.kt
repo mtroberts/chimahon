@@ -169,7 +169,334 @@ fun AppearanceSheet(
         title = "Appearance",
         onDismiss = onDismiss,
         content = {
+            // E-Ink
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReaderSettingsDisclosure("E-Ink", einkExpanded) { einkExpanded = !einkExpanded }
+
+                if (einkExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        // Refresh on page turn
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            Text("Refresh on page turn", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = viewModel.einkRefreshOnPageTurn,
+                                onCheckedChange = { viewModel.updateEinkRefreshOnPageTurn(it) },
+                            )
+                        }
+
+                        // Refresh on scroll/movement
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            Text("Refresh on scroll", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = viewModel.einkRefreshOnScroll,
+                                onCheckedChange = { viewModel.updateEinkRefreshOnScroll(it) },
+                            )
+                        }
+
+                        if (viewModel.einkRefreshOnPageTurn) {
+// Duration
+                                Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text("Duration", style = MaterialTheme.typography.bodyMedium)
+                                        Text("${viewModel.einkRefreshDurationMillis} ms", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    Slider(
+                                        value = (viewModel.einkRefreshDurationMillis / 100).toFloat(),
+                                        onValueChange = { viewModel.updateEinkRefreshDurationMillis((it * 100).roundToInt()) },
+                                        valueRange = 1f..15f,
+                                        steps = 14,
+                                    )
+                                }
+
+                                // Delay
+                                Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text("Delay", style = MaterialTheme.typography.bodyMedium)
+                                        Text("${viewModel.einkRefreshDelayMillis} ms", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    Slider(
+                                        value = (viewModel.einkRefreshDelayMillis / 100).toFloat(),
+                                        onValueChange = { viewModel.updateEinkRefreshDelayMillis((it * 100).roundToInt()) },
+                                        valueRange = 0f..10f,
+                                        steps = 10,
+                                    )
+                                }
+
+                            // Interval
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Every Nth page", style = MaterialTheme.typography.bodyMedium)
+                                    Text("${viewModel.einkRefreshPageInterval}", style = MaterialTheme.typography.bodyMedium)
+                                }
+                                Slider(
+                                    value = viewModel.einkRefreshPageInterval.toFloat(),
+                                    onValueChange = { viewModel.updateEinkRefreshPageInterval(it.roundToInt()) },
+                                    valueRange = 1f..10f,
+                                    steps = 9,
+                                )
+                            }
+
+                            // Color
+                            Text("Refresh color", style = MaterialTheme.typography.bodyMedium)
+                            val einkColor = runCatching { EinkRefreshColor.valueOf(viewModel.einkRefreshColor) }
+                                .getOrDefault(EinkRefreshColor.BLACK)
+                            val einkColorOptions = listOf(
+                                EinkRefreshColor.BLACK to "Black",
+                                EinkRefreshColor.WHITE to "White",
+                                EinkRefreshColor.WHITE_BLACK to "White→Black",
+                            )
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                einkColorOptions.forEachIndexed { index, (value, label) ->
+                                    SegmentedButton(
+                                        selected = einkColor == value,
+                                        onClick = { viewModel.updateEinkRefreshColor(value.name) },
+                                        shape = SegmentedButtonDefaults.itemShape(index = index, count = einkColorOptions.size),
+                                    ) {
+                                        Text(label)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Layout Settings
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("Layout", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+
+                // Writing Mode
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Writing Mode", style = MaterialTheme.typography.labelMedium)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = viewModel.verticalWriting,
+                            onClick = { viewModel.updateVerticalWriting(true) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        ) {
+                            Text("Vertical")
+                        }
+                        SegmentedButton(
+                            selected = !viewModel.verticalWriting,
+                            onClick = { viewModel.updateVerticalWriting(false) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        ) {
+                            Text("Horizontal")
+                        }
+                    }
+                }
+
+                // Tap Zone Size
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Tap Zone Size (Navigation)", style = MaterialTheme.typography.bodyMedium)
+                        Text("${viewModel.tapZonePercent}%", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Slider(
+                        value = viewModel.tapZonePercent.toFloat(),
+                        onValueChange = { viewModel.updateTapZonePercent(it.roundToInt()) },
+                        valueRange = 0f..40f,
+                        steps = 39,
+                    )
+                }
+
+                // Advanced Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.updateLayoutAdvanced(!viewModel.layoutAdvanced) }
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Text("Advanced", style = MaterialTheme.typography.bodyMedium)
+                    Icon(
+                        imageVector = if (viewModel.layoutAdvanced) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (viewModel.layoutAdvanced) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                // Advanced settings - only visible when enabled
+                if (viewModel.layoutAdvanced) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        // Avoid Page Break
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            Text("Avoid Page Break", style = MaterialTheme.typography.bodySmall)
+                            Switch(
+                                checked = viewModel.avoidPageBreak,
+                                onCheckedChange = { viewModel.updateAvoidPageBreak(it) },
+                                modifier = Modifier.scale(0.85f),
+                            )
+                        }
+
+                        // Justify Text
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            Text("Justify Text", style = MaterialTheme.typography.bodySmall)
+                            Switch(
+                                checked = viewModel.justifyText,
+                                onCheckedChange = { viewModel.updateJustifyText(it) },
+                                modifier = Modifier.scale(0.85f),
+                            )
+                        }
+
+                        // Character Spacing
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Character Spacing", style = MaterialTheme.typography.bodySmall)
+                                Text("%.2f".format(viewModel.characterSpacing), style = MaterialTheme.typography.bodySmall)
+                            }
+                            Slider(
+                                value = viewModel.characterSpacing.toFloat(),
+                                onValueChange = { viewModel.updateCharacterSpacing((it * 20f).roundToInt() / 20.0) },
+                                valueRange = 0f..0.5f,
+                                steps = 9,
+                            )
+                        }
+
+                        // Paragraph Spacing
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Paragraph Spacing", style = MaterialTheme.typography.bodySmall)
+                                Text("%.2f em".format(viewModel.paragraphSpacing), style = MaterialTheme.typography.bodySmall)
+                            }
+                            Slider(
+                                value = viewModel.paragraphSpacing.toFloat(),
+                                onValueChange = { viewModel.updateParagraphSpacing((it * 20f).roundToInt() / 20.0) },
+                                valueRange = 0f..2f,
+                                steps = 39,
+                            )
+                        }
+                    }
+                }
+            }
+
             readerAudio()
+
+            // Margins
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("Margins", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Horizontal Padding", style = MaterialTheme.typography.bodyMedium)
+                        Text("${if (viewModel.horizontalPadding % 1.0 == 0.0) viewModel.horizontalPadding.toInt() else viewModel.horizontalPadding}%", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Slider(
+                        value = viewModel.horizontalPadding.toFloat(),
+                        onValueChange = { viewModel.updateHorizontalPadding((it * 2f).roundToInt() / 2.0) },
+                        valueRange = 0f..50f,
+                        steps = 99,
+                    )
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Vertical Padding", style = MaterialTheme.typography.bodyMedium)
+                        Text("${if (viewModel.verticalPadding % 1.0 == 0.0) viewModel.verticalPadding.toInt() else viewModel.verticalPadding}%", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Slider(
+                        value = viewModel.verticalPadding.toFloat(),
+                        onValueChange = { viewModel.updateVerticalPadding((it * 2f).roundToInt() / 2.0) },
+                        valueRange = 0f..50f,
+                        steps = 99,
+                    )
+                }
+            }
+
+            // Additional app-side settings (like volume buttons)
+            additionalSettings()
+
+            // Statistics
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Statistics", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                val statsOptions = listOf(
+                    StatisticsAutostartMode.OFF to "Off",
+                    StatisticsAutostartMode.ON to "On open",
+                    StatisticsAutostartMode.PAGETURN to "On page turn",
+                )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    statsOptions.forEachIndexed { index, (mode, label) ->
+                        SegmentedButton(
+                            selected = viewModel.statisticsAutostartMode == mode,
+                            onClick = { viewModel.updateStatisticsAutostartMode(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = statsOptions.size),
+                        ) {
+                            Text(label)
+                        }
+                    }
+                }
+            }
+
+            // Storage
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Storage", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Chapter Cache Size", style = MaterialTheme.typography.bodyMedium)
+                        Text("${viewModel.chapterCacheSizeMb} MB", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Slider(
+                        value = viewModel.chapterCacheSizeMb.toFloat(),
+                        onValueChange = { viewModel.updateChapterCacheSizeMb((it / 10f).roundToInt() * 10) },
+                        valueRange = 10f..1000f,
+                        steps = 98,
+                    )
+                }
+            }
 
             // Theme
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -386,333 +713,6 @@ fun AppearanceSheet(
                     )
                 }
             }
-
-            // Margins
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Margins", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Horizontal Padding", style = MaterialTheme.typography.bodyMedium)
-                        Text("${if (viewModel.horizontalPadding % 1.0 == 0.0) viewModel.horizontalPadding.toInt() else viewModel.horizontalPadding}%", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Slider(
-                        value = viewModel.horizontalPadding.toFloat(),
-                        onValueChange = { viewModel.updateHorizontalPadding((it * 2f).roundToInt() / 2.0) },
-                        valueRange = 0f..50f,
-                        steps = 99,
-                    )
-                }
-
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Vertical Padding", style = MaterialTheme.typography.bodyMedium)
-                        Text("${if (viewModel.verticalPadding % 1.0 == 0.0) viewModel.verticalPadding.toInt() else viewModel.verticalPadding}%", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Slider(
-                        value = viewModel.verticalPadding.toFloat(),
-                        onValueChange = { viewModel.updateVerticalPadding((it * 2f).roundToInt() / 2.0) },
-                        valueRange = 0f..50f,
-                        steps = 99,
-                    )
-                }
-            }
-
-            // Layout Settings
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Layout", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-
-                // Writing Mode
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Writing Mode", style = MaterialTheme.typography.labelMedium)
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = viewModel.verticalWriting,
-                            onClick = { viewModel.updateVerticalWriting(true) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        ) {
-                            Text("Vertical")
-                        }
-                        SegmentedButton(
-                            selected = !viewModel.verticalWriting,
-                            onClick = { viewModel.updateVerticalWriting(false) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        ) {
-                            Text("Horizontal")
-                        }
-                    }
-                }
-
-                // Tap Zone Size
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Tap Zone Size (Navigation)", style = MaterialTheme.typography.bodyMedium)
-                        Text("${viewModel.tapZonePercent}%", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Slider(
-                        value = viewModel.tapZonePercent.toFloat(),
-                        onValueChange = { viewModel.updateTapZonePercent(it.roundToInt()) },
-                        valueRange = 0f..40f,
-                        steps = 39,
-                    )
-                }
-
-                // Advanced Header
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { viewModel.updateLayoutAdvanced(!viewModel.layoutAdvanced) }
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                ) {
-                    Text("Advanced", style = MaterialTheme.typography.bodyMedium)
-                    Icon(
-                        imageVector = if (viewModel.layoutAdvanced) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (viewModel.layoutAdvanced) "Collapse" else "Expand",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-
-                // Advanced settings - only visible when enabled
-                if (viewModel.layoutAdvanced) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        // Avoid Page Break
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            Text("Avoid Page Break", style = MaterialTheme.typography.bodySmall)
-                            Switch(
-                                checked = viewModel.avoidPageBreak,
-                                onCheckedChange = { viewModel.updateAvoidPageBreak(it) },
-                                modifier = Modifier.scale(0.85f),
-                            )
-                        }
-
-                        // Justify Text
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            Text("Justify Text", style = MaterialTheme.typography.bodySmall)
-                            Switch(
-                                checked = viewModel.justifyText,
-                                onCheckedChange = { viewModel.updateJustifyText(it) },
-                                modifier = Modifier.scale(0.85f),
-                            )
-                        }
-
-                        // Character Spacing
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text("Character Spacing", style = MaterialTheme.typography.bodySmall)
-                                Text("%.2f".format(viewModel.characterSpacing), style = MaterialTheme.typography.bodySmall)
-                            }
-                            Slider(
-                                value = viewModel.characterSpacing.toFloat(),
-                                onValueChange = { viewModel.updateCharacterSpacing((it * 20f).roundToInt() / 20.0) },
-                                valueRange = 0f..0.5f,
-                                steps = 9,
-                            )
-                        }
-
-                        // Paragraph Spacing
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text("Paragraph Spacing", style = MaterialTheme.typography.bodySmall)
-                                Text("%.2f em".format(viewModel.paragraphSpacing), style = MaterialTheme.typography.bodySmall)
-                            }
-                            Slider(
-                                value = viewModel.paragraphSpacing.toFloat(),
-                                onValueChange = { viewModel.updateParagraphSpacing((it * 20f).roundToInt() / 20.0) },
-                                valueRange = 0f..2f,
-                                steps = 39,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // E-Ink
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReaderSettingsDisclosure("E-Ink", einkExpanded) { einkExpanded = !einkExpanded }
-
-                if (einkExpanded) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        // Refresh on page turn
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            Text("Refresh on page turn", style = MaterialTheme.typography.bodyMedium)
-                            Switch(
-                                checked = viewModel.einkRefreshOnPageTurn,
-                                onCheckedChange = { viewModel.updateEinkRefreshOnPageTurn(it) },
-                            )
-                        }
-
-                        // Refresh on scroll/movement
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            Text("Refresh on scroll", style = MaterialTheme.typography.bodyMedium)
-                            Switch(
-                                checked = viewModel.einkRefreshOnScroll,
-                                onCheckedChange = { viewModel.updateEinkRefreshOnScroll(it) },
-                            )
-                        }
-
-                        if (viewModel.einkRefreshOnPageTurn) {
-// Duration
-                                Column {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text("Duration", style = MaterialTheme.typography.bodyMedium)
-                                        Text("${viewModel.einkRefreshDurationMillis} ms", style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                    Slider(
-                                        value = (viewModel.einkRefreshDurationMillis / 100).toFloat(),
-                                        onValueChange = { viewModel.updateEinkRefreshDurationMillis((it * 100).roundToInt()) },
-                                        valueRange = 1f..15f,
-                                        steps = 14,
-                                    )
-                                }
-
-                                // Delay
-                                Column {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text("Delay", style = MaterialTheme.typography.bodyMedium)
-                                        Text("${viewModel.einkRefreshDelayMillis} ms", style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                    Slider(
-                                        value = (viewModel.einkRefreshDelayMillis / 100).toFloat(),
-                                        onValueChange = { viewModel.updateEinkRefreshDelayMillis((it * 100).roundToInt()) },
-                                        valueRange = 0f..10f,
-                                        steps = 10,
-                                    )
-                                }
-
-                            // Interval
-                            Column {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text("Every Nth page", style = MaterialTheme.typography.bodyMedium)
-                                    Text("${viewModel.einkRefreshPageInterval}", style = MaterialTheme.typography.bodyMedium)
-                                }
-                                Slider(
-                                    value = viewModel.einkRefreshPageInterval.toFloat(),
-                                    onValueChange = { viewModel.updateEinkRefreshPageInterval(it.roundToInt()) },
-                                    valueRange = 1f..10f,
-                                    steps = 9,
-                                )
-                            }
-
-                            // Color
-                            Text("Refresh color", style = MaterialTheme.typography.bodyMedium)
-                            val einkColor = runCatching { EinkRefreshColor.valueOf(viewModel.einkRefreshColor) }
-                                .getOrDefault(EinkRefreshColor.BLACK)
-                            val einkColorOptions = listOf(
-                                EinkRefreshColor.BLACK to "Black",
-                                EinkRefreshColor.WHITE to "White",
-                                EinkRefreshColor.WHITE_BLACK to "White→Black",
-                            )
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                einkColorOptions.forEachIndexed { index, (value, label) ->
-                                    SegmentedButton(
-                                        selected = einkColor == value,
-                                        onClick = { viewModel.updateEinkRefreshColor(value.name) },
-                                        shape = SegmentedButtonDefaults.itemShape(index = index, count = einkColorOptions.size),
-                                    ) {
-                                        Text(label)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Storage
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Storage", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Chapter Cache Size", style = MaterialTheme.typography.bodyMedium)
-                        Text("${viewModel.chapterCacheSizeMb} MB", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Slider(
-                        value = viewModel.chapterCacheSizeMb.toFloat(),
-                        onValueChange = { viewModel.updateChapterCacheSizeMb((it / 10f).roundToInt() * 10) },
-                        valueRange = 10f..1000f,
-                        steps = 98,
-                    )
-                }
-            }
-
-            // Statistics
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Statistics", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                val statsOptions = listOf(
-                    StatisticsAutostartMode.OFF to "Off",
-                    StatisticsAutostartMode.ON to "On open",
-                    StatisticsAutostartMode.PAGETURN to "On page turn",
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    statsOptions.forEachIndexed { index, (mode, label) ->
-                        SegmentedButton(
-                            selected = viewModel.statisticsAutostartMode == mode,
-                            onClick = { viewModel.updateStatisticsAutostartMode(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = statsOptions.size),
-                        ) {
-                            Text(label)
-                        }
-                    }
-                }
-            }
-
-            // Additional app-side settings (like volume buttons)
-            additionalSettings()
         },
     )
 

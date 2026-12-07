@@ -56,10 +56,10 @@ object AudioStore {
     internal fun open(bookKey: String): Session =
         pending.keys.firstOrNull { it.bookKey == bookKey } ?: Session(bookKey).also { pending[it] = null }
 
-    suspend fun load(context: Context, bookKey: String): AudioState = withContext(writer) {
+    suspend fun load(context: Context, bookKey: String, default: () -> AudioState = { AudioState() }): AudioState = withContext(writer) {
         val file = fileFor(context, bookKey)
         runCatching { json.decodeFromString<AudioState>(AtomicFile(file).readFully().decodeToString()) }
-            .getOrDefault(AudioState())
+            .getOrElse { default() }
             .let { if (it.mode == "QUOTES") it.copy(mode = PlayMode.MANUAL.name) else it }
     }
 
