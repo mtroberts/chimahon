@@ -55,10 +55,10 @@ object AudiobookStore {
     internal fun open(bookKey: String): Session =
         pending.keys.firstOrNull { it.bookKey == bookKey } ?: Session(bookKey).also { pending[it] = null }
 
-    suspend fun load(context: Context, bookKey: String): AudiobookState = withContext(writer) {
+    suspend fun load(context: Context, bookKey: String, defaultSpeed: Float = 1f): AudiobookState = withContext(writer) {
         val file = fileFor(context, bookKey)
         runCatching { json.decodeFromString<AudiobookState>(AtomicFile(file).readFully().decodeToString()) }
-            .getOrDefault(AudiobookState())
+            .getOrElse { AudiobookState(speed = defaultSpeed) }
             .let { if (it.mode == "QUOTES") it.copy(mode = PlayMode.MANUAL.name) else it }
     }
 

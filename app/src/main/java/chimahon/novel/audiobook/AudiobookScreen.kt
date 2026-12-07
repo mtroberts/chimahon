@@ -38,7 +38,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
@@ -81,8 +80,6 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -258,7 +255,7 @@ fun AudiobookScreen(
             }
             if (playingView) {
                 Controls(controller)
-            } else {
+            } else if (!controller.loading && (controller.draft != null || controller.error != null)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -592,7 +589,6 @@ private fun DialLine(
 @Composable
 private fun Controls(controller: AudiobookController) {
     val expanded = controller.state.optionsExpanded
-    var speedPickerOpen by remember { mutableStateOf(false) }
     if (expanded) {
         ReaderSettingsSheet("Audiobook", onDismiss = { controller.setOptionsExpanded(false) }) {
             ReaderSettingsChoice("View", listOf("Reader", "Line-by-line"), if (controller.state.readAlong) 0 else 1) {
@@ -686,30 +682,7 @@ private fun Controls(controller: AudiobookController) {
                         )
                     }
                 }
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    TextButton(
-                        onClick = { speedPickerOpen = true },
-                        modifier = Modifier.semantics { onClick(label = "Change playback speed", action = null) },
-                        contentPadding = PaddingValues(horizontal = 2.dp),
-                    ) {
-                        Text("${controller.state.speed}×", style = MaterialTheme.typography.labelSmall)
-                    }
-                    DropdownMenu(expanded = speedPickerOpen, onDismissRequest = { speedPickerOpen = false }) {
-                        AudiobookController.SPEEDS.forEach { speed ->
-                            DropdownMenuItem(
-                                text = { Text("$speed×") },
-                                modifier = Modifier.semantics { selected = speed == controller.state.speed },
-                                trailingIcon = {
-                                    if (speed == controller.state.speed) Icon(Icons.Filled.Check, contentDescription = null)
-                                },
-                                onClick = {
-                                    controller.setSpeed(speed)
-                                    speedPickerOpen = false
-                                },
-                            )
-                        }
-                    }
-                }
+                AudiobookSpeedPicker(controller.state.speed, controller::setSpeed, Modifier.weight(1f))
             }
         }
     }

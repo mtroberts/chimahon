@@ -101,7 +101,7 @@ class AudiobookController(
     init {
         loading = true
         restoreJob = scope.launch {
-            state = AudiobookStore.load(context, bookKey)
+            state = AudiobookStore.load(context, bookKey, Injekt.get<NovelLibraryPreferences>().audiobookDefaultSpeed().get())
             restored = true
             activeIndex = state.lineIndex.coerceAtLeast(0)
             if (hasFiles) {
@@ -590,6 +590,5 @@ class AudiobookController(
         private const val TAIL_MS = 120L
         private const val POLL_MS = 20L
         private const val SEEK_TIMEOUT_MS = 30_000L
-        val SPEEDS = listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f)
     }
 }
