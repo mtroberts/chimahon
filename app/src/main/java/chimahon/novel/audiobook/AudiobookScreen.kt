@@ -1,7 +1,6 @@
 package chimahon.novel.audiobook
 
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,6 +53,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -254,7 +256,7 @@ fun AudiobookScreen(
                 )
             }
             if (playingView) {
-                Controls(controller, maxPanelHeight, isPopupActive, onClose)
+                Controls(controller, maxPanelHeight, onClose)
             } else {
                 Row(
                     modifier = Modifier
@@ -587,131 +589,129 @@ private fun DialLine(
 // ------------------------------------------------------------------ controls
 
 @Composable
-private fun Controls(controller: AudiobookController, maxPanelHeight: Dp, isPopupActive: Boolean, onClose: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+private fun Controls(controller: AudiobookController, maxPanelHeight: Dp, onClose: () -> Unit) {
+    val expanded = controller.state.optionsExpanded
     val bookView = controller.state.readAlong
-    val viewLabel = if (bookView) "Book view" else "Line view"
-    if (expanded) {
-        BackHandler(enabled = !isPopupActive) { expanded = false }
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 460.dp)
-                    .fillMaxWidth()
-                    .heightIn(max = maxPanelHeight)
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = 8.dp),
+    val viewLabel = if (bookView) "Reader" else "Line-by-line"
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { controller.setOptionsExpanded(false) },
+                modifier = Modifier.width(maxWidth).heightIn(max = maxPanelHeight),
             ) {
+                HeadingItem("Playback speed")
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AudiobookController.SPEEDS.forEach { speed ->
+                        FilterChip(
+                            selected = controller.state.speed == speed,
+                            onClick = { controller.setSpeed(speed) },
+                            label = { Text("${speed}×") },
+                        )
+                    }
+                }
                 HeadingItem("Playback mode")
                 Column(modifier = Modifier.selectableGroup()) {
                     PlayMode.entries.forEach { mode ->
                         ReadingOption(mode.label, mode.description, mode == controller.mode) {
                             controller.setMode(mode)
-                            expanded = false
+                            controller.setOptionsExpanded(false)
                         }
                     }
                 }
-                TextPreferenceWidget(
-                    title = viewLabel,
-                    subtitle = if (bookView) {
-                        "Follow the narration on the ebook page."
-                    } else {
-                        "Read one timed line at a time, using subtitles when no book passage matches."
-                    },
-                    onPreferenceClick = { controller.setReadAlong(!bookView) },
-                )
-                TextPreferenceWidget(
-                    title = "Playback speed",
-                    widget = { Text("${controller.state.speed}×") },
-                    onPreferenceClick = controller::cycleSpeed,
-                )
-                HeadingItem("Cue ${controller.activeIndex + 1} of ${controller.lines.size}")
-                TextPreferenceWidget(title = "Change files", onPreferenceClick = controller::changeFiles)
-                TextPreferenceWidget(title = "Use files in book folder", onPreferenceClick = controller::useFolder)
+                HeadingItem("Line ${controller.activeIndex + 1} of ${controller.lines.size}")
+                TextPreferenceWidget(title = "Change files", onPreferenceClick = {
+                    controller.setOptionsExpanded(false)
+                    controller.changeFiles()
+                })
+                TextPreferenceWidget(title = "Use files in book folder", onPreferenceClick = {
+                    controller.setOptionsExpanded(false)
+                    controller.useFolder()
+                })
                 TextPreferenceWidget(title = "Back to book", onPreferenceClick = onClose)
             }
-        }
-    }
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(
-            modifier = Modifier
-                .widthIn(max = 460.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp)
-                .pointerInput(Unit) {
-                    var distance = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { distance = 0f },
-                        onDragEnd = {
-                            if (abs(distance) > viewConfiguration.touchSlop) expanded = distance < 0
-                        },
-                    ) { _, delta -> distance += delta }
-                },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
             Row(
-                modifier = Modifier.weight(1f)
-                    .heightIn(min = 48.dp)
-                    .combinedClickable(
-                        role = Role.Button,
-                        onClickLabel = if (expanded) "Close audiobook options" else "Open audiobook options",
-                        onClick = { expanded = !expanded },
-                        onLongClick = { expanded = true },
-                    ),
-                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+                    .pointerInput(Unit) {
+                        var distance = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { distance = 0f },
+                            onDragEnd = {
+                                if (abs(distance) > viewConfiguration.touchSlop) controller.setOptionsExpanded(distance < 0)
+                            },
+                        ) { _, delta -> distance += delta }
+                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    controller.mode.label,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                Icon(
-                    if (expanded) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = { controller.step(-1) },
-                    modifier = Modifier.size(48.dp),
+                Row(
+                    modifier = Modifier.weight(1f)
+                        .heightIn(min = 48.dp)
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClickLabel = if (expanded) "Close audiobook options" else "Open audiobook options",
+                            onClick = { controller.setOptionsExpanded(!expanded) },
+                            onLongClick = { controller.setOptionsExpanded(true) },
+                        ),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Text(
+                        controller.mode.label,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                     Icon(
-                        Icons.Filled.SkipPrevious,
-                        contentDescription = "Previous cue",
-                        modifier = Modifier.size(24.dp),
+                        if (expanded) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                FilledIconButton(
-                    onClick = { controller.togglePlay() },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        modifier = Modifier.size(28.dp),
-                        imageVector = if (controller.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (controller.isPlaying) stringResource(MR.strings.action_pause) else "Play cue",
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { controller.step(-1) },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.SkipPrevious,
+                            contentDescription = "Previous line",
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    FilledIconButton(
+                        onClick = { controller.togglePlay() },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            modifier = Modifier.size(28.dp),
+                            imageVector = if (controller.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (controller.isPlaying) stringResource(MR.strings.action_pause) else "Play line",
+                        )
+                    }
+                    IconButton(
+                        onClick = { controller.step(1) },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.SkipNext,
+                            contentDescription = "Next line",
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
-                IconButton(
-                    onClick = { controller.step(1) },
-                    modifier = Modifier.size(48.dp),
+                TextButton(
+                    modifier = Modifier.weight(1f).semantics {
+                        onClick(label = if (bookView) "Switch to Line-by-line" else "Switch to Reader", action = null)
+                    },
+                    onClick = { controller.setReadAlong(!bookView) },
+                    contentPadding = PaddingValues(horizontal = 2.dp),
                 ) {
-                    Icon(
-                        Icons.Filled.SkipNext,
-                        contentDescription = "Next cue",
-                        modifier = Modifier.size(24.dp),
-                    )
+                    Text(viewLabel, style = MaterialTheme.typography.labelSmall)
                 }
-            }
-            TextButton(
-                modifier = Modifier.weight(1f).semantics {
-                    onClick(label = if (bookView) "Switch to Line view" else "Switch to Book view", action = null)
-                },
-                onClick = { controller.setReadAlong(!bookView) },
-                contentPadding = PaddingValues(horizontal = 2.dp),
-            ) {
-                Text(viewLabel, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

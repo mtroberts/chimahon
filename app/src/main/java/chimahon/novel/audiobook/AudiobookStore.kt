@@ -13,9 +13,9 @@ import java.util.WeakHashMap
 
 /** How lines react when the dial lands on them. */
 enum class PlayMode(val label: String, val description: String) {
-    CONTINUOUS("Continuous", "Keep playing through the following cues."),
-    ALL("Each cue", "Play the selected cue, then pause."),
-    MANUAL("Manual", "Browse silently. Press Play to hear the selected cue."),
+    CONTINUOUS("Continuous", "Keep playing through the following lines."),
+    ALL("Each line", "Play the selected line, then pause."),
+    MANUAL("Manual", "Browse silently. Press Play to hear the selected line."),
 }
 
 /** Everything remembered about a book's audiobook. Stored as one small JSON file. */
@@ -29,6 +29,7 @@ data class AudiobookState(
     val mode: String = PlayMode.CONTINUOUS.name,
     val speed: Float = 1f,
     val readAlong: Boolean = false,
+    val optionsExpanded: Boolean = false,
     val positionMs: Long? = null,
 )
 

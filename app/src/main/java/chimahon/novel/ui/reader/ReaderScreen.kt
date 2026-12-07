@@ -76,7 +76,7 @@ fun ReaderScreen(
 
     var bookAudio by remember(book.id) { mutableStateOf<chimahon.novel.audiobook.AudiobookController?>(null) }
     val audiobooksEnabled by remember { Injekt.get<NovelLibraryPreferences>().audiobooksEnabled() }.collectAsState()
-    var showAudiobook by remember(audiobooksEnabled) { mutableStateOf(false) }
+    var showAudiobook by androidx.compose.runtime.saveable.rememberSaveable(book.id, audiobooksEnabled) { mutableStateOf(false) }
     var focusMode by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
     var tappedImageUri by remember { mutableStateOf<String?>(null) }
@@ -289,8 +289,8 @@ fun ReaderScreen(
     ) {
         Log.d("ReaderScreen", "BoxWithConstraints: maxHeight=$maxHeight, maxWidth=$maxWidth")
 
-        // Capture initial height once, then use requiredHeight to override parent constraints
-        var webViewHeightDp by remember { mutableStateOf<Dp?>(null) }
+        // Keep the viewport stable across HUD changes, but recapture it when the window changes size.
+        var webViewHeightDp by remember(maxWidth, maxHeight) { mutableStateOf<Dp?>(null) }
         val density = LocalDensity.current
 
         var toolbarHeight by remember(showAudiobook) { mutableIntStateOf(0) }
@@ -553,7 +553,7 @@ fun ReaderScreen(
                     isPopupActive = isPopupActive,
                     modifier = Modifier.align(Alignment.BottomCenter),
                     bookCueText = readyVm::bookCueText,
-                    maxPanelHeight = maxHeight * 0.4f,
+                    maxPanelHeight = maxHeight * 0.75f,
                     onToolbarHeight = { toolbarHeight = it },
                     onBookController = { bookAudio = it },
                     onFollow = readyVm::followAudiobookCue,

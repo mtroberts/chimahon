@@ -217,7 +217,7 @@ class AudiobookController(
                 val srt = Uri.parse(candidate.srtUri)
                 val parsed = withContext(Dispatchers.IO) { SrtParser.parse(readText(srt)) }
                 if (parsed.isEmpty()) {
-                    error("No timed cues found in this SRT.")
+                    error("No timed lines found in this subtitle file.")
                 }
                 opening = candidate.audioUri
                 val mp = createPlayer(audio)
@@ -523,9 +523,12 @@ class AudiobookController(
         persist()
     }
 
-    fun cycleSpeed() {
-        val index = SPEEDS.indexOfFirst { it == state.speed }
-        val next = SPEEDS[(index + 1) % SPEEDS.size]
+    fun setOptionsExpanded(expanded: Boolean) {
+        state = state.copy(optionsExpanded = expanded)
+        persist()
+    }
+
+    fun setSpeed(next: Float) {
         state = state.copy(speed = next)
         persist()
         if (isPlaying && pendingStartMs == null) {
