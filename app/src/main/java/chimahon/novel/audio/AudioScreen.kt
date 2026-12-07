@@ -479,7 +479,7 @@ private fun LineByLineItem(
                     detectTapGestures { position ->
                         val hit = layout?.glyphAt(position, origin)
                         when {
-                            hit == null -> onBackgroundTap()
+                            hit == null || !hit.bounds.contains(position + origin) -> onBackgroundTap()
                             active -> onLookupAt(hit.offset, hit.bounds)
                             else -> onJump()
                         }
