@@ -169,117 +169,258 @@ fun AppearanceSheet(
         title = "Appearance",
         onDismiss = onDismiss,
         content = {
-            // E-Ink
+            readerAudio()
+
+            // Theme
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReaderSettingsDisclosure("E-Ink", einkExpanded) { einkExpanded = !einkExpanded }
+                Text("Theme", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                val currentCustomTheme = viewModel.customThemes.find { it.backgroundColor == viewModel.customBackgroundColor && it.textColor == viewModel.customTextColor }
+                    ?: CustomReaderTheme(
+                        backgroundColor = viewModel.customBackgroundColor,
+                        textColor = viewModel.customTextColor,
+                    )
+                val customThemeChoices = remember(
+                    viewModel.customThemes,
+                    viewModel.theme,
+                    viewModel.customBackgroundColor,
+                    viewModel.customTextColor,
+                ) {
+                    if (viewModel.theme == Theme.CUSTOM && currentCustomTheme !in viewModel.customThemes) {
+                        listOf(currentCustomTheme) + viewModel.customThemes
+                    } else {
+                        viewModel.customThemes
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    readerThemeOptions.forEach { option ->
+                        ReaderThemeSwatchButton(
+                            label = option.label,
+                            backgroundColor = option.backgroundColor,
+                            textColor = option.textColor,
+                            splitBackgroundColor = option.splitBackgroundColor,
+                            selected = viewModel.theme == option.theme,
+                            onClick = { viewModel.updateTheme(option.theme) },
+                        )
+                    }
+                    customThemeChoices.forEachIndexed { index, customTheme ->
+                        ReaderThemeSwatchButton(
+                            label = customTheme.name.ifBlank { "Custom ${index + 1}" },
+                            backgroundColor = customTheme.backgroundColor,
+                            textColor = customTheme.textColor,
+                            selected = viewModel.theme == Theme.CUSTOM &&
+                                viewModel.customBackgroundColor == customTheme.backgroundColor &&
+                                viewModel.customTextColor == customTheme.textColor,
+                            onClick = { viewModel.applyCustomTheme(customTheme) },
+                            onLongClick = {
+                                renameTarget = customTheme
+                                renameInput = customTheme.name
+                            },
+                            onDeleteClick = { deleteTarget = customTheme },
+                        )
+                    }
+                    AddThemeButton(
+                        onClick = {
+                            draftThemeName = ""
+                            draftBackgroundColor = viewModel.customBackgroundColor
+                            draftTextColor = viewModel.customTextColor
+                            draftBackgroundInput = colorToHex(viewModel.customBackgroundColor)
+                            draftTextInput = colorToHex(viewModel.customTextColor)
+                            showCustomThemeDialog = true
+                        },
+                    )
+                }
 
-                if (einkExpanded) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                if (viewModel.theme == Theme.SYSTEM) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     ) {
-                        // Refresh on page turn
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            Text("Refresh on page turn", style = MaterialTheme.typography.bodyMedium)
-                            Switch(
-                                checked = viewModel.einkRefreshOnPageTurn,
-                                onCheckedChange = { viewModel.updateEinkRefreshOnPageTurn(it) },
+                        Text("System uses Sepia", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = viewModel.systemLightSepia,
+                            onCheckedChange = { viewModel.updateSystemLightSepia(it) },
+                        )
+                    }
+                }
+            }
+
+            ReaderSettingsChoice("Mode", listOf("Paginated", "Continuous"), if (viewModel.continuousMode) 1 else 0) {
+                viewModel.updateContinuousMode(it == 1)
+            }
+
+            // Typography
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("Typography", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+
+                // Font Family
+                var fontExpanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(
+                    expanded = fontExpanded,
+                    onExpandedChange = { fontExpanded = it },
+                ) {
+                    OutlinedTextField(
+                        value = viewModel.selectedFont,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Font Family") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = fontExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = fontExpanded,
+                        onDismissRequest = { fontExpanded = false },
+                    ) {
+                        allFonts.forEach { font ->
+                            DropdownMenuItem(
+                                text = { Text(font) },
+                                onClick = {
+                                    viewModel.updateSelectedFont(font)
+                                    fontExpanded = false
+                                },
                             )
-                        }
-
-                        // Refresh on scroll/movement
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            Text("Refresh on scroll", style = MaterialTheme.typography.bodyMedium)
-                            Switch(
-                                checked = viewModel.einkRefreshOnScroll,
-                                onCheckedChange = { viewModel.updateEinkRefreshOnScroll(it) },
-                            )
-                        }
-
-                        if (viewModel.einkRefreshOnPageTurn) {
-// Duration
-                                Column {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text("Duration", style = MaterialTheme.typography.bodyMedium)
-                                        Text("${viewModel.einkRefreshDurationMillis} ms", style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                    Slider(
-                                        value = (viewModel.einkRefreshDurationMillis / 100).toFloat(),
-                                        onValueChange = { viewModel.updateEinkRefreshDurationMillis((it * 100).roundToInt()) },
-                                        valueRange = 1f..15f,
-                                        steps = 14,
-                                    )
-                                }
-
-                                // Delay
-                                Column {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text("Delay", style = MaterialTheme.typography.bodyMedium)
-                                        Text("${viewModel.einkRefreshDelayMillis} ms", style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                    Slider(
-                                        value = (viewModel.einkRefreshDelayMillis / 100).toFloat(),
-                                        onValueChange = { viewModel.updateEinkRefreshDelayMillis((it * 100).roundToInt()) },
-                                        valueRange = 0f..10f,
-                                        steps = 10,
-                                    )
-                                }
-
-                            // Interval
-                            Column {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text("Every Nth page", style = MaterialTheme.typography.bodyMedium)
-                                    Text("${viewModel.einkRefreshPageInterval}", style = MaterialTheme.typography.bodyMedium)
-                                }
-                                Slider(
-                                    value = viewModel.einkRefreshPageInterval.toFloat(),
-                                    onValueChange = { viewModel.updateEinkRefreshPageInterval(it.roundToInt()) },
-                                    valueRange = 1f..10f,
-                                    steps = 9,
-                                )
-                            }
-
-                            // Color
-                            Text("Refresh color", style = MaterialTheme.typography.bodyMedium)
-                            val einkColor = runCatching { EinkRefreshColor.valueOf(viewModel.einkRefreshColor) }
-                                .getOrDefault(EinkRefreshColor.BLACK)
-                            val einkColorOptions = listOf(
-                                EinkRefreshColor.BLACK to "Black",
-                                EinkRefreshColor.WHITE to "White",
-                                EinkRefreshColor.WHITE_BLACK to "White→Black",
-                            )
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                einkColorOptions.forEachIndexed { index, (value, label) ->
-                                    SegmentedButton(
-                                        selected = einkColor == value,
-                                        onClick = { viewModel.updateEinkRefreshColor(value.name) },
-                                        shape = SegmentedButtonDefaults.itemShape(index = index, count = einkColorOptions.size),
-                                    ) {
-                                        Text(label)
-                                    }
-                                }
-                            }
                         }
                     }
+                }
+
+                // Import Font Button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { fontPickerLauncher.launch(arrayOf("application/font-ttf", "application/x-font-ttf", "font/ttf", "application/octet-stream")) },
+                        modifier = Modifier.weight(1f),
+                        enabled = !isImporting,
+                    ) {
+                        if (isImporting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Text("Import Font")
+                        }
+                    }
+
+                    // Delete imported font button
+                    if (importedFonts.contains(viewModel.selectedFont)) {
+                        OutlinedButton(
+                            onClick = {
+                                FontManager.deleteFont(context, viewModel.selectedFont)
+                                importedFonts = FontManager.getImportedFonts(context)
+                                viewModel.updateSelectedFont(FontManager.defaultFonts.first())
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
+                        ) {
+                            Text("Delete Font")
+                        }
+                    }
+                }
+
+                // Font Size
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Font Size", style = MaterialTheme.typography.bodyMedium)
+                        Text("${if (viewModel.fontSize % 1.0 == 0.0) viewModel.fontSize.toInt() else viewModel.fontSize}px", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Slider(
+                        value = viewModel.fontSize.toFloat(),
+                        onValueChange = { viewModel.updateFontSize((it * 2f).roundToInt() / 2.0) },
+                        valueRange = 12f..72f,
+                        steps = 119,
+                    )
+                }
+
+                // Line Height
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Line Height", style = MaterialTheme.typography.bodyMedium)
+                        Text("%.2f".format(viewModel.lineHeight), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Slider(
+                        value = viewModel.lineHeight.toFloat(),
+                        onValueChange = { viewModel.updateLineHeight((it * 20f).roundToInt() / 20.0) },
+                        valueRange = 1.0f..2.5f,
+                        steps = 29,
+                    )
+                }
+
+                // Hide Furigana
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Text("Hide Furigana", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = viewModel.hideFurigana,
+                        onCheckedChange = { viewModel.updateHideFurigana(it) },
+                    )
+                }
+
+                // Keep screen on
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Text("Keep screen on", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = viewModel.keepScreenOn,
+                        onCheckedChange = { viewModel.updateKeepScreenOn(it) },
+                    )
+                }
+            }
+
+            // Margins
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("Margins", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Horizontal Padding", style = MaterialTheme.typography.bodyMedium)
+                        Text("${if (viewModel.horizontalPadding % 1.0 == 0.0) viewModel.horizontalPadding.toInt() else viewModel.horizontalPadding}%", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Slider(
+                        value = viewModel.horizontalPadding.toFloat(),
+                        onValueChange = { viewModel.updateHorizontalPadding((it * 2f).roundToInt() / 2.0) },
+                        valueRange = 0f..50f,
+                        steps = 99,
+                    )
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Vertical Padding", style = MaterialTheme.typography.bodyMedium)
+                        Text("${if (viewModel.verticalPadding % 1.0 == 0.0) viewModel.verticalPadding.toInt() else viewModel.verticalPadding}%", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Slider(
+                        value = viewModel.verticalPadding.toFloat(),
+                        onValueChange = { viewModel.updateVerticalPadding((it * 2f).roundToInt() / 2.0) },
+                        valueRange = 0f..50f,
+                        steps = 99,
+                    )
                 }
             }
 
@@ -415,68 +556,115 @@ fun AppearanceSheet(
                 }
             }
 
-            readerAudio()
-
-            // Margins
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Margins", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Horizontal Padding", style = MaterialTheme.typography.bodyMedium)
-                        Text("${if (viewModel.horizontalPadding % 1.0 == 0.0) viewModel.horizontalPadding.toInt() else viewModel.horizontalPadding}%", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Slider(
-                        value = viewModel.horizontalPadding.toFloat(),
-                        onValueChange = { viewModel.updateHorizontalPadding((it * 2f).roundToInt() / 2.0) },
-                        valueRange = 0f..50f,
-                        steps = 99,
-                    )
-                }
-
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Vertical Padding", style = MaterialTheme.typography.bodyMedium)
-                        Text("${if (viewModel.verticalPadding % 1.0 == 0.0) viewModel.verticalPadding.toInt() else viewModel.verticalPadding}%", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Slider(
-                        value = viewModel.verticalPadding.toFloat(),
-                        onValueChange = { viewModel.updateVerticalPadding((it * 2f).roundToInt() / 2.0) },
-                        valueRange = 0f..50f,
-                        steps = 99,
-                    )
-                }
-            }
-
-            ReaderSettingsChoice("Mode", listOf("Paginated", "Continuous"), if (viewModel.continuousMode) 1 else 0) {
-                viewModel.updateContinuousMode(it == 1)
-            }
-
-            // Additional app-side settings (like volume buttons)
-            additionalSettings()
-
-            // Statistics
+            // E-Ink
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Statistics", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                val statsOptions = listOf(
-                    StatisticsAutostartMode.OFF to "Off",
-                    StatisticsAutostartMode.ON to "On open",
-                    StatisticsAutostartMode.PAGETURN to "On page turn",
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    statsOptions.forEachIndexed { index, (mode, label) ->
-                        SegmentedButton(
-                            selected = viewModel.statisticsAutostartMode == mode,
-                            onClick = { viewModel.updateStatisticsAutostartMode(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = statsOptions.size),
+                ReaderSettingsDisclosure("E-Ink", einkExpanded) { einkExpanded = !einkExpanded }
+
+                if (einkExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        // Refresh on page turn
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                         ) {
-                            Text(label)
+                            Text("Refresh on page turn", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = viewModel.einkRefreshOnPageTurn,
+                                onCheckedChange = { viewModel.updateEinkRefreshOnPageTurn(it) },
+                            )
+                        }
+
+                        // Refresh on scroll/movement
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            Text("Refresh on scroll", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = viewModel.einkRefreshOnScroll,
+                                onCheckedChange = { viewModel.updateEinkRefreshOnScroll(it) },
+                            )
+                        }
+
+                        if (viewModel.einkRefreshOnPageTurn) {
+// Duration
+                                Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text("Duration", style = MaterialTheme.typography.bodyMedium)
+                                        Text("${viewModel.einkRefreshDurationMillis} ms", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    Slider(
+                                        value = (viewModel.einkRefreshDurationMillis / 100).toFloat(),
+                                        onValueChange = { viewModel.updateEinkRefreshDurationMillis((it * 100).roundToInt()) },
+                                        valueRange = 1f..15f,
+                                        steps = 14,
+                                    )
+                                }
+
+                                // Delay
+                                Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text("Delay", style = MaterialTheme.typography.bodyMedium)
+                                        Text("${viewModel.einkRefreshDelayMillis} ms", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    Slider(
+                                        value = (viewModel.einkRefreshDelayMillis / 100).toFloat(),
+                                        onValueChange = { viewModel.updateEinkRefreshDelayMillis((it * 100).roundToInt()) },
+                                        valueRange = 0f..10f,
+                                        steps = 10,
+                                    )
+                                }
+
+                            // Interval
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Every Nth page", style = MaterialTheme.typography.bodyMedium)
+                                    Text("${viewModel.einkRefreshPageInterval}", style = MaterialTheme.typography.bodyMedium)
+                                }
+                                Slider(
+                                    value = viewModel.einkRefreshPageInterval.toFloat(),
+                                    onValueChange = { viewModel.updateEinkRefreshPageInterval(it.roundToInt()) },
+                                    valueRange = 1f..10f,
+                                    steps = 9,
+                                )
+                            }
+
+                            // Color
+                            Text("Refresh color", style = MaterialTheme.typography.bodyMedium)
+                            val einkColor = runCatching { EinkRefreshColor.valueOf(viewModel.einkRefreshColor) }
+                                .getOrDefault(EinkRefreshColor.BLACK)
+                            val einkColorOptions = listOf(
+                                EinkRefreshColor.BLACK to "Black",
+                                EinkRefreshColor.WHITE to "White",
+                                EinkRefreshColor.WHITE_BLACK to "White→Black",
+                            )
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                einkColorOptions.forEachIndexed { index, (value, label) ->
+                                    SegmentedButton(
+                                        selected = einkColor == value,
+                                        onClick = { viewModel.updateEinkRefreshColor(value.name) },
+                                        shape = SegmentedButtonDefaults.itemShape(index = index, count = einkColorOptions.size),
+                                    ) {
+                                        Text(label)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -502,217 +690,29 @@ fun AppearanceSheet(
                 }
             }
 
-            // Theme
+            // Statistics
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Theme", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                val currentCustomTheme = viewModel.customThemes.find { it.backgroundColor == viewModel.customBackgroundColor && it.textColor == viewModel.customTextColor }
-                    ?: CustomReaderTheme(
-                        backgroundColor = viewModel.customBackgroundColor,
-                        textColor = viewModel.customTextColor,
-                    )
-                val customThemeChoices = remember(
-                    viewModel.customThemes,
-                    viewModel.theme,
-                    viewModel.customBackgroundColor,
-                    viewModel.customTextColor,
-                ) {
-                    if (viewModel.theme == Theme.CUSTOM && currentCustomTheme !in viewModel.customThemes) {
-                        listOf(currentCustomTheme) + viewModel.customThemes
-                    } else {
-                        viewModel.customThemes
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    readerThemeOptions.forEach { option ->
-                        ReaderThemeSwatchButton(
-                            label = option.label,
-                            backgroundColor = option.backgroundColor,
-                            textColor = option.textColor,
-                            splitBackgroundColor = option.splitBackgroundColor,
-                            selected = viewModel.theme == option.theme,
-                            onClick = { viewModel.updateTheme(option.theme) },
-                        )
-                    }
-                    customThemeChoices.forEachIndexed { index, customTheme ->
-                        ReaderThemeSwatchButton(
-                            label = customTheme.name.ifBlank { "Custom ${index + 1}" },
-                            backgroundColor = customTheme.backgroundColor,
-                            textColor = customTheme.textColor,
-                            selected = viewModel.theme == Theme.CUSTOM &&
-                                viewModel.customBackgroundColor == customTheme.backgroundColor &&
-                                viewModel.customTextColor == customTheme.textColor,
-                            onClick = { viewModel.applyCustomTheme(customTheme) },
-                            onLongClick = {
-                                renameTarget = customTheme
-                                renameInput = customTheme.name
-                            },
-                            onDeleteClick = { deleteTarget = customTheme },
-                        )
-                    }
-                    AddThemeButton(
-                        onClick = {
-                            draftThemeName = ""
-                            draftBackgroundColor = viewModel.customBackgroundColor
-                            draftTextColor = viewModel.customTextColor
-                            draftBackgroundInput = colorToHex(viewModel.customBackgroundColor)
-                            draftTextInput = colorToHex(viewModel.customTextColor)
-                            showCustomThemeDialog = true
-                        },
-                    )
-                }
-
-                if (viewModel.theme == Theme.SYSTEM) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        Text("System uses Sepia", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = viewModel.systemLightSepia,
-                            onCheckedChange = { viewModel.updateSystemLightSepia(it) },
-                        )
-                    }
-                }
-            }
-
-            // Typography
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Typography", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-
-                // Font Family
-                var fontExpanded by remember { mutableStateOf(false) }
-                ExposedDropdownMenuBox(
-                    expanded = fontExpanded,
-                    onExpandedChange = { fontExpanded = it },
-                ) {
-                    OutlinedTextField(
-                        value = viewModel.selectedFont,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Font Family") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = fontExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
-                    )
-                    ExposedDropdownMenu(
-                        expanded = fontExpanded,
-                        onDismissRequest = { fontExpanded = false },
-                    ) {
-                        allFonts.forEach { font ->
-                            DropdownMenuItem(
-                                text = { Text(font) },
-                                onClick = {
-                                    viewModel.updateSelectedFont(font)
-                                    fontExpanded = false
-                                },
-                            )
-                        }
-                    }
-                }
-
-                // Import Font Button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { fontPickerLauncher.launch(arrayOf("application/font-ttf", "application/x-font-ttf", "font/ttf", "application/octet-stream")) },
-                        modifier = Modifier.weight(1f),
-                        enabled = !isImporting,
-                    ) {
-                        if (isImporting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Text("Import Font")
-                        }
-                    }
-
-                    // Delete imported font button
-                    if (importedFonts.contains(viewModel.selectedFont)) {
-                        OutlinedButton(
-                            onClick = {
-                                FontManager.deleteFont(context, viewModel.selectedFont)
-                                importedFonts = FontManager.getImportedFonts(context)
-                                viewModel.updateSelectedFont(FontManager.defaultFonts.first())
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error,
-                            ),
+                Text("Statistics", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                val statsOptions = listOf(
+                    StatisticsAutostartMode.OFF to "Off",
+                    StatisticsAutostartMode.ON to "On open",
+                    StatisticsAutostartMode.PAGETURN to "On page turn",
+                )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    statsOptions.forEachIndexed { index, (mode, label) ->
+                        SegmentedButton(
+                            selected = viewModel.statisticsAutostartMode == mode,
+                            onClick = { viewModel.updateStatisticsAutostartMode(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = statsOptions.size),
                         ) {
-                            Text("Delete Font")
+                            Text(label)
                         }
                     }
                 }
-
-                // Font Size
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Font Size", style = MaterialTheme.typography.bodyMedium)
-                        Text("${if (viewModel.fontSize % 1.0 == 0.0) viewModel.fontSize.toInt() else viewModel.fontSize}px", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Slider(
-                        value = viewModel.fontSize.toFloat(),
-                        onValueChange = { viewModel.updateFontSize((it * 2f).roundToInt() / 2.0) },
-                        valueRange = 12f..72f,
-                        steps = 119,
-                    )
-                }
-
-                // Line Height
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Line Height", style = MaterialTheme.typography.bodyMedium)
-                        Text("%.2f".format(viewModel.lineHeight), style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Slider(
-                        value = viewModel.lineHeight.toFloat(),
-                        onValueChange = { viewModel.updateLineHeight((it * 20f).roundToInt() / 20.0) },
-                        valueRange = 1.0f..2.5f,
-                        steps = 29,
-                    )
-                }
-
-                // Hide Furigana
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                ) {
-                    Text("Hide Furigana", style = MaterialTheme.typography.bodyMedium)
-                    Switch(
-                        checked = viewModel.hideFurigana,
-                        onCheckedChange = { viewModel.updateHideFurigana(it) },
-                    )
-                }
-
-                // Keep screen on
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                ) {
-                    Text("Keep screen on", style = MaterialTheme.typography.bodyMedium)
-                    Switch(
-                        checked = viewModel.keepScreenOn,
-                        onCheckedChange = { viewModel.updateKeepScreenOn(it) },
-                    )
-                }
             }
+
+            // Additional app-side settings (like volume buttons)
+            additionalSettings()
         },
     )
 
