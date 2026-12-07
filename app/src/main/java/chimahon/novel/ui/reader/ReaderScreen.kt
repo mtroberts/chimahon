@@ -45,7 +45,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.library.service.NovelLibraryPreferences
-import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -561,12 +560,12 @@ fun ReaderScreen(
                         contentColor = currentSettings.textColor,
                         onToggleHud = { onShowHudChanged(false) },
                         onToggleFocusMode = { focusMode = true },
-                        audioEnabled = audio?.filesAvailable == true || audioActive,
+                        listeningAvailable = audio?.filesAvailable == true || audioActive,
                         audioActive = audioActive,
                         onToggleAudio = {
                             automaticStart = false
                             listening = !audioActive
-                            audio?.rememberListening(!audioActive)
+                            if (audioActive) audio.rememberListening(false)
                         },
                         onOpenChapters = { activeSheet = ActiveSheet.Chapters },
                         onOpenAppearance = { activeSheet = ActiveSheet.Appearance },
@@ -694,7 +693,7 @@ private fun ReaderBottomBar(
     contentColor: Int,
     onToggleHud: () -> Unit,
     onToggleFocusMode: () -> Unit,
-    audioEnabled: Boolean,
+    listeningAvailable: Boolean,
     audioActive: Boolean,
     onToggleAudio: () -> Unit,
     onOpenChapters: () -> Unit,
@@ -721,7 +720,7 @@ private fun ReaderBottomBar(
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (audioEnabled) {
+            if (listeningAvailable) {
                 IconToggleButton(checked = audioActive, onCheckedChange = { onToggleAudio() }) {
                     Icon(
                         Icons.Outlined.Headphones,
