@@ -5,9 +5,7 @@ import android.net.Uri
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -39,13 +37,13 @@ class AudioFilesTest {
         val context = mockk<Context>(relaxed = true)
         every { context.applicationContext } returns context
         every { context.filesDir } returns dir
-        val saved = AudioState(audioUri = "content://audio", srtUri = "content://original", lineIndex = 12)
+        val saved = AudioState(audioUri = "content://audio", srtUri = "content://original", lineIndex = 12, lineByLine = true)
         AudioStore.save(context, AudioStore.open("book"), saved)
 
         val controller = AudioController(context, "book", isLocalBook = true, scope = this)
-        withTimeout(5000) {
-            while (controller.state != saved) delay(5)
-        }
+        controller.checkFiles()
+        controller.ready shouldBe false
+        controller.state shouldBe saved
         controller.changeFiles()
         val replacement = mockk<Uri>(relaxed = true)
         every { replacement.toString() } returns "content://replacement"

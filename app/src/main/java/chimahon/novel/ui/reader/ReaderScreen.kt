@@ -452,7 +452,7 @@ fun ReaderScreen(
                 LaunchedEffect(audio) { audio.prepare() }
                 DisposableEffect(audio) {
                     onDispose {
-                        audio.pause()
+                        audio.leavePlayback()
                         readyVm.followAudioCue(null, "", "")
                     }
                 }
@@ -527,7 +527,7 @@ fun ReaderScreen(
                     .then(if (audioActive) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom)) else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (audioActive && audio != null) {
+                if (audioActive) {
                     Box(
                         modifier = Modifier.fillMaxWidth()
                             .onSizeChanged { pillHeight = it.height }
@@ -545,8 +545,10 @@ fun ReaderScreen(
                 }
                 AnimatedVisibility(
                     visible = showHud,
-                    enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
+                    enter = if (audioActive) expandVertically(expandFrom = Alignment.Bottom) + fadeIn()
+                        else slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                    exit = if (audioActive) shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()
+                        else slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                 ) {
                     ReaderBottomBar(
                         focusMode = focusMode,
@@ -582,7 +584,10 @@ fun ReaderScreen(
                                 additionalSettings,
                                 readerAudio = {
                                     if (audio != null) {
-                                        AudioSettings(audio, active = audioActive) {
+                                        AudioSettings(audio, active = audioActive, onViewChange = {
+                                            following = true
+                                            audio.setLineByLine(it)
+                                        }) {
                                             activeSheet = null
                                             audio.changeFiles()
                                         }

@@ -19,13 +19,14 @@ import androidx.core.content.ContextCompat
 import chimahon.anki.LazyAnkiSentenceAudioProvider
 import chimahon.novel.source.LocalNovelFiles
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.library.service.NovelLibraryPreferences
 import uy.kohesive.injekt.Injekt
@@ -56,7 +57,7 @@ class AudioController(
         private set
     var isPlaying by mutableStateOf(false)
         private set
-    var loading by mutableStateOf(false)
+    var loading by mutableStateOf(true)
         private set
     var ready by mutableStateOf(false)
         private set
@@ -98,11 +99,9 @@ class AudioController(
 
     private val storeSession = AudioStore.open(bookKey)
     private val restoreJob: Job
-    private var restored = false
 
     init {
-        loading = true
-        restoreJob = scope.launch {
+        restoreJob = scope.launch(start = CoroutineStart.LAZY) {
             val saved = AudioStore.load(context, bookKey)
             state = if (saved.audioUri == null && saved.srtUri == null) {
                 saved.copy(speed = Injekt.get<NovelLibraryPreferences>().audioDefaultSpeed().get())
@@ -110,13 +109,12 @@ class AudioController(
                 saved
             }
             activeIndex = state.lineIndex.coerceAtLeast(0)
-            restored = true
             loading = false
         }
     }
 
-    var filesAvailable by mutableStateOf(false)
-        private set
+    private var discovered by mutableStateOf<AudioState?>(null)
+    val filesAvailable: Boolean get() = ready || discovered != null
 
     // The HUD needs to know whether to offer playback. Decoding and book-text
     // matching wait until the reader actually turns audio on.
@@ -124,14 +122,18 @@ class AudioController(
         restoreJob.join()
         if (ready || loading || draft != null) return
         val saved = state
-        val available = withContext(Dispatchers.IO) {
+        val selection = withContext(Dispatchers.IO) {
             val audio = canRead(saved.audioUri)
             val srt = canRead(saved.srtUri)
-            (audio && srt) || LocalNovelFiles.mutationLock.withLock {
-                runCatching { audioFolder(context, bookKey)?.discover(saved, audio, srt) != null }.getOrDefault(false)
+            if (audio && srt) return@withContext saved
+            LocalNovelFiles.mutationLock.withLock {
+                runCatching { audioFolder(context, bookKey)?.discover(saved, audio, srt) }.getOrNull()
             }
         }
-        if (!ready && !loading && draft == null && state == saved) filesAvailable = available
+        if (!ready && !loading && state == saved) {
+            discovered = selection
+            if (draft == saved && selection != null) draft = selection
+        }
     }
 
     suspend fun prepare() {
@@ -149,8 +151,13 @@ class AudioController(
 
     fun changeFiles() {
         pause()
-        draft = state
+        draft = if (ready) state else discovered ?: state
         error = null
+    }
+
+    fun leavePlayback() {
+        if (!ready && draft == null && loadJob?.isActive == true) cancelChanges()
+        pause()
     }
 
     fun cancelChanges() {
@@ -236,7 +243,7 @@ class AudioController(
                 }
                 if (candidate == null) {
                     if (!recovery?.rejected.isNullOrEmpty()) error = "Could not open the audio or subtitles."
-                    filesAvailable = ready
+                    discovered = null
                     draft = state
                     return@launch
                 }
@@ -279,7 +286,6 @@ class AudioController(
                 }
                 draft = null
                 ready = true
-                filesAvailable = true
             } catch (prompt: ConfirmAudioOverwrite) {
                 conflicts = prompt.files
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -607,7 +613,7 @@ class AudioController(
         restoreJob.cancel()
         loadJob?.cancel()
         pause()
-        if (restored && ready) persist()
+        if (ready) persist()
         releasePlayer()
     }
 

@@ -487,7 +487,12 @@ private fun LineByLineItem(
 // ------------------------------------------------------------------ controls
 
 @Composable
-internal fun AudioSettings(controller: AudioController, active: Boolean, onChooseFiles: () -> Unit) {
+internal fun AudioSettings(
+    controller: AudioController,
+    active: Boolean,
+    onViewChange: (Boolean) -> Unit,
+    onChooseFiles: () -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Audio", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         OutlinedButton(onClick = onChooseFiles, enabled = !controller.loading) {
@@ -495,8 +500,8 @@ internal fun AudioSettings(controller: AudioController, active: Boolean, onChoos
         }
     }
     if (active && controller.ready) {
-        ReaderSettingsChoice("View", listOf("Reader", "Line-by-line"), if (controller.state.lineByLine) 1 else 0) {
-            controller.setLineByLine(it == 1)
+        ReaderSettingsChoice("View", listOf("Reader", "Dial"), if (controller.state.lineByLine) 1 else 0) {
+            if (controller.state.lineByLine != (it == 1)) onViewChange(it == 1)
         }
         ReaderSettingsChoice("Playback mode", PlayMode.entries.map { it.label }, controller.mode.ordinal, controller.mode.description) {
             controller.setMode(PlayMode.entries[it])
@@ -511,8 +516,10 @@ internal fun AudioSettings(controller: AudioController, active: Boolean, onChoos
 @Composable
 internal fun AudioPlaybackPill(controller: AudioController, onNavigate: () -> Unit) {
     var queued by remember(controller) { mutableStateOf(false) }
-    LaunchedEffect(controller.ready, controller.loading, queued) {
-        if (queued && controller.ready && !controller.loading) {
+    LaunchedEffect(controller.ready, controller.loading, controller.draft, queued) {
+        if (controller.draft != null) {
+            queued = false
+        } else if (queued && controller.ready && !controller.loading) {
             queued = false
             controller.togglePlay()
         }
@@ -524,7 +531,10 @@ internal fun AudioPlaybackPill(controller: AudioController, onNavigate: () -> Un
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row {
-            IconButton(enabled = controller.ready, onClick = { onNavigate(); controller.step(-1) }) {
+            IconButton(enabled = controller.ready, onClick = {
+                onNavigate()
+                controller.step(-1)
+            }) {
                 Icon(Icons.Filled.SkipPrevious, "Previous line", Modifier.size(20.dp))
             }
             IconButton(onClick = {
@@ -538,7 +548,10 @@ internal fun AudioPlaybackPill(controller: AudioController, onNavigate: () -> Un
                     Modifier.size(20.dp),
                 )
             }
-            IconButton(enabled = controller.ready, onClick = { onNavigate(); controller.step(1) }) {
+            IconButton(enabled = controller.ready, onClick = {
+                onNavigate()
+                controller.step(1)
+            }) {
                 Icon(Icons.Filled.SkipNext, "Next line", Modifier.size(20.dp))
             }
         }

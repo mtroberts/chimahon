@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.common.io.Files.append
@@ -56,6 +57,9 @@ fun ReaderWebView(
     onScrollMoved: () -> Unit = {},
     onImageTapped: (imageUrl: String) -> Unit = {},
 ) {
+    val currentLookup = rememberUpdatedState(onTextSelected)
+    val currentTopTap = rememberUpdatedState(onTapTop)
+    val currentBottomTap = rememberUpdatedState(onTapBottom)
     val pendingCommands = remember(bridge) { bridge.pendingCommands }
 
     LaunchedEffect(bridge.chapterUrl) {
@@ -105,12 +109,12 @@ fun ReaderWebView(
                 onProgressChanged = onProgressChanged,
                 onLoadFailed = onLoadFailed,
                 onTap = onTap,
-                onTapTop = { if (!isPopupActive) onTapTop() },
-                onTapBottom = { if (!isPopupActive) onTapBottom() },
+                onTapTop = { currentTopTap.value() },
+                onTapBottom = { currentBottomTap.value() },
                 swipeThreshold = swipeThreshold,
                 tapZonePx = tapZonePx,
                 isPopupActive = isPopupActive,
-                onTextSelectedCallback = onTextSelected,
+                onTextSelectedCallback = { currentLookup.value(it) },
                 onSentenceReadyCallback = onSentenceReady,
                 onDismissPopupRequested = onDismissPopupRequested,
                 onInternalLinkClicked = onInternalLinkClicked,

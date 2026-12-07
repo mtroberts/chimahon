@@ -14,7 +14,7 @@ import java.util.WeakHashMap
 /** How playback responds when a line is selected. */
 enum class PlayMode(val label: String, val description: String) {
     CONTINUOUS("Continuous", "Keep playing through the following lines."),
-    ALL("Each line", "Play the selected line, then pause."),
+    ALL("Pause", "Play the selected line, then pause."),
     MANUAL("Manual", "Browse silently. Press Play to hear the selected line."),
 }
 

@@ -593,7 +593,7 @@
     <string name="default_anime_category">Default anime category</string>
     <string name="pref_novel_audio">Audio</string>
     <string name="pref_enable_novel_audio">Enable audio</string>
-    <string name="pref_enable_novel_audio_summary">Show the audio button in the novel reader.</string>
+    <string name="pref_enable_novel_audio_summary">Link and play audio in the novel reader.</string>
     <string name="pref_copy_novel_audio">Copy audio files for local novels</string>
     <string name="pref_copy_novel_audio_summary">Save the selected audio and subtitles in the book folder.</string>
     <string name="default_novel_category">Default novel category</string>
