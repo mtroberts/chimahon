@@ -438,7 +438,8 @@ fun ReaderScreen(
                     settings = currentSettings,
                     visible = showAudio,
                     isPopupActive = isPopupActive,
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .then(if (showHud) Modifier.navigationBarsPadding() else Modifier),
                     bookCueText = readyVm::bookCueText,
                     onToolbarHeight = { toolbarHeight = it },
                     onBookController = { bookAudio = it },

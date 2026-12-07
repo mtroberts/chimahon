@@ -76,6 +76,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -260,8 +261,10 @@ fun AudioScreen(
                     controller = controller,
                     lineByLine = lineByLine,
                     onViewChange = {
-                        lineByLine = it
-                        following = true
+                        if (lineByLine != it) {
+                            lineByLine = it
+                            following = true
+                        }
                     },
                     onNavigate = { following = true },
                 )
@@ -272,7 +275,9 @@ fun AudioScreen(
                         following = playWhenReady
                     }) {
                         if (playWhenReady) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp).semantics { contentDescription = "Cancel queued playback" },
+                            )
                         } else {
                             Icon(Icons.Filled.PlayArrow, contentDescription = "Play when ready")
                         }
