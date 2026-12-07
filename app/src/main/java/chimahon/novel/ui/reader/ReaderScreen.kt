@@ -560,7 +560,7 @@ fun ReaderScreen(
                         contentColor = currentSettings.textColor,
                         onToggleHud = { onShowHudChanged(false) },
                         onToggleFocusMode = { focusMode = true },
-                        listeningAvailable = audio?.filesAvailable == true || audioActive,
+                        listeningAvailable = audio?.restored == true && (audio.filesAvailable || audioActive),
                         audioActive = audioActive,
                         onToggleAudio = {
                             automaticStart = false

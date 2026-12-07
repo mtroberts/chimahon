@@ -99,6 +99,8 @@ class AudioController(
         private set
 
     private val storeSession = AudioStore.open(bookKey)
+    var restored by mutableStateOf(false)
+        private set
     private val restoreJob: Job
 
     init {
@@ -110,6 +112,7 @@ class AudioController(
                 saved
             }
             activeIndex = state.lineIndex.coerceAtLeast(0)
+            restored = true
             loading = false
         }
     }
