@@ -454,6 +454,10 @@ fun AppearanceSheet(
                 }
             }
 
+            ReaderSettingsChoice("Mode", listOf("Paginated", "Continuous"), if (viewModel.continuousMode) 1 else 0) {
+                viewModel.updateContinuousMode(it == 1)
+            }
+
             // Additional app-side settings (like volume buttons)
             additionalSettings()
 
@@ -575,10 +579,6 @@ fun AppearanceSheet(
                         )
                     }
                 }
-            }
-
-            ReaderSettingsChoice("Mode", listOf("Paginated", "Continuous"), if (viewModel.continuousMode) 1 else 0) {
-                viewModel.updateContinuousMode(it == 1)
             }
 
             // Typography
