@@ -543,18 +543,8 @@ fun ReaderScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (audioActive) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClickLabel = if (showHud) "Hide reader controls" else "Show reader controls",
-                            ) { onShowHudChanged(!showHud) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ReaderThemedArea(currentSettings) {
-                            AudioPlaybackPill(audio) { following = true }
-                        }
+                    ReaderThemedArea(currentSettings) {
+                        AudioPlaybackPill(audio) { following = true }
                     }
                 }
                 AnimatedVisibility(

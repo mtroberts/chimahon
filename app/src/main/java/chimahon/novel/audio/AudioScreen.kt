@@ -6,7 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -217,22 +216,21 @@ private fun SetupPane(controller: AudioController, onDismiss: () -> Unit) {
             title = "Choose audio",
             subtitle = files.audioName,
             icon = Icons.Outlined.AudioFile,
-            modifier = Modifier.combinedClickable(
-                onLongClickLabel = "Remove audio",
-                onLongClick = if (files.audioUri != null) ({ controller.removeFile(false) }) else null,
-                onClick = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
-            ),
+            onLongClickLabel = "Remove audio",
+            onLongClick = if (files.audioUri != null) ({ controller.removeFile(false) }) else null,
+            onPreferenceClick = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
         )
         TextPreferenceWidget(
             title = "Choose SRT",
             subtitle = files.srtName,
             icon = Icons.Outlined.Subtitles,
-            modifier = Modifier.combinedClickable(
-                onLongClickLabel = "Remove SRT",
-                onLongClick = if (files.srtUri != null) ({ controller.removeFile(true) }) else null,
-                onClick = { srtPicker.launch(arrayOf("*/*")) },
-            ),
+            onLongClickLabel = "Remove SRT",
+            onLongClick = if (files.srtUri != null) ({ controller.removeFile(true) }) else null,
+            onPreferenceClick = { srtPicker.launch(arrayOf("*/*")) },
         )
+        if (files.audioUri != null || files.srtUri != null) {
+            Text("Hold a selected file to remove it.", style = MaterialTheme.typography.bodySmall)
+        }
         controller.error?.let {
             Text(
                 it,
@@ -504,7 +502,7 @@ internal fun AudioSettings(
     onChooseFiles: () -> Unit,
 ) {
     var expanded by remember(active) { mutableStateOf(active) }
-    ReaderSettingsDisclosure("Listening", expanded) { expanded = !expanded }
+    ReaderSettingsDisclosure(stringResource(MR.strings.pref_listening), expanded) { expanded = !expanded }
     if (!expanded) return
     if (active && controller.ready) {
         ReaderSettingsChoice("View", listOf("Reader", "Dial"), if (controller.state.lineByLine) 1 else 0) {
@@ -519,7 +517,7 @@ internal fun AudioSettings(
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Audio", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(stringResource(MR.strings.pref_novel_audio), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         OutlinedButton(onClick = onChooseFiles, enabled = !controller.loading) {
             Text(if (controller.filesAvailable) "Change audio files" else "Choose audio files")
         }
