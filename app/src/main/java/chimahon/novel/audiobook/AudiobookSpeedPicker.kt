@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -120,6 +121,13 @@ internal fun AudiobookSpeedPicker(speed: Float, onChange: (Float) -> Unit, modif
                     Text("${preset}×", modifier = Modifier.weight(1f))
                     if (preset == defaultSpeed) Text("Default", style = MaterialTheme.typography.labelSmall)
                     if (preset == speed) Icon(Icons.Default.Check, contentDescription = null)
+                    if (preset != defaultSpeed) {
+                        IconButton(onClick = {
+                            if (preset != default.get()) presets.set(presets.get() - preset.toString())
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "Remove ${preset}× preset")
+                        }
+                    }
                 }
             }
         }
