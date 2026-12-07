@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import tachiyomi.domain.library.service.AutomaticListening
 import java.io.File
 
 class AudioFilesTest {
@@ -55,6 +56,36 @@ class AudioFilesTest {
         controller.release()
 
         AudioStore.load(context, "book") shouldBe saved
+    }
+
+    @Test
+    fun `saving an unlink suppresses automatic discovery until files are linked again`(@TempDir dir: File): Unit = runBlocking {
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns context
+        every { context.filesDir } returns dir
+        val saved = AudioState(audioUri = "content://audio", srtUri = "content://subtitles", listening = true, speed = 1.25f)
+        AudioStore.save(context, AudioStore.open("book"), saved)
+        val controller = AudioController(context, "book", isLocalBook = true, scope = this)
+        controller.checkFiles()
+        controller.changeFiles()
+        controller.removeFile(subtitle = false)
+        controller.draft?.srtUri shouldBe saved.srtUri
+        controller.cancelChanges()
+        controller.state shouldBe saved
+        controller.changeFiles()
+        controller.removeFile(subtitle = true)
+        controller.draft?.audioUri shouldBe saved.audioUri
+        controller.removeFile(subtitle = false)
+        controller.applyFiles()
+        controller.release()
+
+        val reopened = AudioController(context, "book", isLocalBook = true, scope = this)
+        try {
+            AutomaticListening.entries.forEach { reopened.shouldStartListening(it) shouldBe false }
+            reopened.state shouldBe AudioState(filesUnlinked = true, speed = saved.speed)
+        } finally {
+            reopened.release()
+        }
     }
 
     @Test
