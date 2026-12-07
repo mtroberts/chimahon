@@ -162,7 +162,7 @@ fun AudioScreen(
     val compact = !lineByLine || !playingView
     val readingLines = controller.readingLines
     val activeCue = readingLines.getOrNull(controller.activeIndex)
-    LaunchedEffect(playingView, playWhenReady) {
+    LaunchedEffect(controller.loading, playingView, playWhenReady) {
         if (playWhenReady && playingView) {
             playWhenReady = false
             controller.togglePlay()
