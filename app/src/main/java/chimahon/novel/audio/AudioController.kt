@@ -175,7 +175,7 @@ class AudioController(
 
     fun changeFiles() {
         pause()
-        draft = if (ready) state else discovered ?: state
+        draft = if (ready) state else discovered?.let(state::withFilesFrom) ?: state
         error = null
     }
 
@@ -320,11 +320,7 @@ class AudioController(
                 if (manual || selection == null) {
                     keepAccess(audio)
                     keepAccess(srt)
-                    state = state.copy(
-                        audioUri = candidate.audioUri,
-                        audioName = candidate.audioName,
-                        srtUri = candidate.srtUri,
-                        srtName = candidate.srtName,
+                    state = state.withFilesFrom(candidate).copy(
                         positionMs = state.positionMs.takeUnless { changed },
                         filesUnlinked = false,
                     )

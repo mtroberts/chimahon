@@ -32,7 +32,14 @@ data class AudioState(
     val lineByLine: Boolean = false,
     val listening: Boolean = false,
     val filesUnlinked: Boolean = false,
-)
+) {
+    internal fun withFilesFrom(selection: AudioState) = copy(
+        audioUri = selection.audioUri,
+        audioName = selection.audioName,
+        srtUri = selection.srtUri,
+        srtName = selection.srtName,
+    )
+}
 
 object AudioStore {
 

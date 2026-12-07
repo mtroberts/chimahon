@@ -15,6 +15,22 @@ import java.io.File
 
 class AudioFilesTest {
     @Test
+    fun `options saved before first playback survive a new default and a discovered selection`(@TempDir dir: File): Unit = runBlocking {
+        val context = mockk<Context>()
+        every { context.applicationContext } returns context
+        every { context.filesDir } returns dir
+        val key = "unplayed"
+        val initial = AudioStore.load(context, key) { AudioState(speed = 1.2f) }
+        val discovered = initial.copy(audioUri = "audio", audioName = "recording", srtUri = "srt", srtName = "subtitles")
+        val edited = initial.copy(speed = 1.4f, mode = PlayMode.MANUAL.name, lineByLine = true)
+        AudioStore.save(context, AudioStore.open(key), edited)
+
+        val restored = AudioStore.load(context, key) { AudioState(speed = 1.6f) }
+        restored shouldBe edited
+        restored.withFilesFrom(discovered) shouldBe discovered.copy(speed = 1.4f, mode = PlayMode.MANUAL.name, lineByLine = true)
+    }
+
+    @Test
     fun `book deletion invalidates stale readers and a reimport can save fresh state`(@TempDir dir: File): Unit = runBlocking {
         val context = mockk<Context>()
         every { context.applicationContext } returns context
