@@ -5,7 +5,9 @@ import android.net.Uri
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -53,5 +55,29 @@ class AudioFilesTest {
         controller.release()
 
         AudioStore.load(context, "book") shouldBe saved
+    }
+
+    @Test
+    fun `leaving playback after unavailable files have finished opening dismisses recovery`(@TempDir dir: File): Unit = runBlocking {
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns context
+        every { context.filesDir } returns dir
+        val saved = AudioState(audioUri = "content://missing/audio", srtUri = "content://missing/subtitles")
+        AudioStore.save(context, AudioStore.open("book"), saved)
+
+        val controller = AudioController(context, "book", isLocalBook = true, scope = this)
+        try {
+            controller.prepare()
+            withTimeout(5000) {
+                while (controller.draft == null || controller.loading) delay(5)
+            }
+            controller.leavePlayback()
+            controller.draft shouldBe null
+            controller.error shouldBe null
+            controller.ready shouldBe false
+            AudioStore.load(context, "book") shouldBe saved
+        } finally {
+            controller.release()
+        }
     }
 }

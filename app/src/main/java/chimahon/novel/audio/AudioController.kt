@@ -156,7 +156,7 @@ class AudioController(
     }
 
     fun leavePlayback() {
-        if (!ready && draft == null && loadJob?.isActive == true) cancelChanges()
+        if (!ready) cancelChanges()
         pause()
     }
 
