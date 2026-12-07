@@ -79,8 +79,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import chimahon.novel.ui.reader.ReaderLookup
 import chimahon.novel.ui.reader.ReaderSettings
-import chimahon.novel.ui.reader.ReaderSettingsDisclosure
 import chimahon.novel.ui.reader.ReaderSettingsChoice
+import chimahon.novel.ui.reader.ReaderSettingsDisclosure
 import chimahon.novel.ui.reader.ReaderSettingsSheet
 import eu.kanade.presentation.components.glyphAt
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
@@ -187,6 +187,7 @@ internal fun AudioLines(
             isPopupActive = isPopupActive,
             onLookup = onLookup,
             onDismissPopup = onDismissPopup,
+            onToggleHud = onToggleHud,
             modifier = Modifier.statusBarsPadding()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .pointerInput(onToggleHud) { detectTapGestures { onToggleHud() } },
@@ -262,6 +263,7 @@ private fun LineByLineView(
     isPopupActive: Boolean,
     onLookup: (ReaderLookup) -> Unit,
     onDismissPopup: () -> Unit,
+    onToggleHud: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -394,7 +396,7 @@ private fun LineByLineView(
                         if (isPopupActive) onDismissPopup()
                         controller.jumpTo(index)
                     },
-                    onBackgroundTap = { if (isPopupActive) onDismissPopup() },
+                    onBackgroundTap = { if (isPopupActive) onDismissPopup() else onToggleHud() },
                     onLookupAt = { offset, anchor ->
                         val word = wordFrom(displayText, offset)
                         if (word.isNotBlank()) {
@@ -457,12 +459,7 @@ private fun LineByLineItem(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = fog }
-            .pointerInput(active) {
-                detectTapGestures {
-                    if (active) onBackgroundTap() else onJump()
-                }
-            },
+            .graphicsLayer { alpha = fog },
     ) {
         Text(
             text = text,
@@ -478,12 +475,13 @@ private fun LineByLineItem(
                 .fillMaxWidth()
                 .padding(horizontal = 26.dp, vertical = 14.dp)
                 .onGloballyPositioned { origin = it.positionInWindow() }
-                .pointerInput(active, text) {
-                    if (active) {
-                        detectTapGestures { position ->
-                            val result = layout ?: return@detectTapGestures
-                            val hit = result.glyphAt(position, origin) ?: return@detectTapGestures
-                            onLookupAt(hit.offset, hit.bounds)
+                .pointerInput(active, text, onBackgroundTap) {
+                    detectTapGestures { position ->
+                        val hit = layout?.glyphAt(position, origin)
+                        when {
+                            hit == null -> onBackgroundTap()
+                            active -> onLookupAt(hit.offset, hit.bounds)
+                            else -> onJump()
                         }
                     }
                 },
