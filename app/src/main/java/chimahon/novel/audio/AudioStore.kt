@@ -28,8 +28,6 @@ data class AudioState(
     val lineIndex: Int = 0,
     val mode: String = PlayMode.CONTINUOUS.name,
     val speed: Float = 1f,
-    val readAlong: Boolean = false,
-    val optionsExpanded: Boolean = false,
     val positionMs: Long? = null,
 )
 

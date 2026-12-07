@@ -20,7 +20,7 @@ class AudioFilesTest {
         every { context.filesDir } returns dir
         val previous = AudioStore.open("book")
         AudioStore.open("book") shouldBe previous
-        val state = AudioState(lineIndex = 12, readAlong = true)
+        val state = AudioState(lineIndex = 12, speed = 1.25f)
         AudioStore.save(context, previous, state)
         AudioStore.save(context, AudioStore.open("other"), state)
         AudioStore.delete(context, setOf("book"))

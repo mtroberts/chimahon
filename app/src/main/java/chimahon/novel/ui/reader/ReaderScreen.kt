@@ -427,6 +427,32 @@ fun ReaderScreen(
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
 
+        // Audio controls and line-by-line view overlay the EPUB. The dictionary popup is drawn
+        // by the activity after this screen, so it appears above the audio interface.
+        if (audioEnabled && readyVm != null) {
+            androidx.activity.compose.BackHandler(enabled = showAudio && !isPopupActive) { showAudio = false }
+            ReaderThemedArea(currentSettings) {
+                chimahon.novel.audio.AudioScreen(
+                    bookKey = book.folder ?: book.id,
+                    isLocalBook = readyVm.isLocalBook,
+                    settings = currentSettings,
+                    visible = showAudio,
+                    isPopupActive = isPopupActive,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    bookCueText = readyVm::bookCueText,
+                    onToolbarHeight = { toolbarHeight = it },
+                    onBookController = { bookAudio = it },
+                    onFollow = readyVm::followAudioCue,
+                    onLookup = onLookupRequested,
+                    onDismissPopup = onDismissPopupRequested,
+                    onClose = {
+                        onDismissPopupRequested()
+                        showAudio = false
+                    },
+                )
+            }
+        }
+
         if (readyVm != null) {
             // Persistent tracking indicator
             if (readyVm.statisticsTracker.state.isTracking) {
@@ -443,7 +469,7 @@ fun ReaderScreen(
 
             // Top HUD
             AnimatedVisibility(
-                visible = showHud && !showAudio,
+                visible = showHud && (!showAudio || bookAudio != null),
                 enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter)
@@ -461,11 +487,12 @@ fun ReaderScreen(
 
             // Bottom HUD
             AnimatedVisibility(
-                visible = showHud && !showAudio,
+                visible = showHud && (!showAudio || bookAudio != null),
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .padding(bottom = if (showAudio && bookAudio != null) with(density) { toolbarHeight.toDp() } else 0.dp)
                     .windowInsetsPadding(WindowInsets.navigationBars)
             ) {
                 ReaderBottomBar(
@@ -476,8 +503,9 @@ fun ReaderScreen(
                     onToggleHud = { onShowHudChanged(false) },
                     onToggleFocusMode = { focusMode = true },
                     audioEnabled = audioEnabled,
-                    onOpenAudio = {
-                        showAudio = true
+                    audioActive = showAudio,
+                    onToggleAudio = {
+                        showAudio = !showAudio
                         onShowHudChanged(false)
                     },
                     onOpenChapters = { activeSheet = ActiveSheet.Chapters },
@@ -540,32 +568,6 @@ fun ReaderScreen(
                 onDismiss = { tappedImageUri = null },
             )
         }
-
-        // Audio controls and line-by-line view overlay the EPUB. The dictionary popup is drawn
-        // by the activity after this screen, so it appears above the audio interface.
-        if (showAudio && readyVm != null) {
-            androidx.activity.compose.BackHandler(enabled = !isPopupActive) { showAudio = false }
-            ReaderThemedArea(currentSettings) {
-                chimahon.novel.audio.AudioScreen(
-                    bookKey = book.folder ?: book.id,
-                    isLocalBook = readyVm.isLocalBook,
-                    settings = currentSettings,
-                    title = readyVm.document.title().orEmpty(),
-                    isPopupActive = isPopupActive,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    bookCueText = readyVm::bookCueText,
-                    onToolbarHeight = { toolbarHeight = it },
-                    onBookController = { bookAudio = it },
-                    onFollow = readyVm::followAudioCue,
-                    onLookup = onLookupRequested,
-                    onDismissPopup = onDismissPopupRequested,
-                    onClose = {
-                        onDismissPopupRequested()
-                        showAudio = false
-                    },
-                )
-            }
-        }
     }
 }
 
@@ -617,7 +619,8 @@ private fun ReaderBottomBar(
     onToggleHud: () -> Unit,
     onToggleFocusMode: () -> Unit,
     audioEnabled: Boolean,
-    onOpenAudio: () -> Unit,
+    audioActive: Boolean,
+    onToggleAudio: () -> Unit,
     onOpenChapters: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenStatistics: () -> Unit,
@@ -643,11 +646,11 @@ private fun ReaderBottomBar(
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (audioEnabled) {
-                IconButton(onClick = onOpenAudio) {
+                IconToggleButton(checked = audioActive, onCheckedChange = { onToggleAudio() }) {
                     Icon(
                         Icons.Outlined.Headphones,
                         contentDescription = "Audio",
-                        tint = Color(contentColor)
+                        tint = if (audioActive) MaterialTheme.colorScheme.primary else Color(contentColor)
                     )
                 }
             }

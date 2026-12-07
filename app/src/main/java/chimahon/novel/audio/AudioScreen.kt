@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -33,14 +32,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -49,8 +44,7 @@ import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,11 +56,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -88,7 +84,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -104,7 +99,6 @@ import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.screens.LoadingScreen
 import java.io.File
 import kotlin.math.abs
 
@@ -133,7 +127,7 @@ private class AlignGuard {
 fun AudioScreen(
     bookKey: String,
     isLocalBook: Boolean,
-    title: String,
+    visible: Boolean,
     settings: ReaderSettings,
     isPopupActive: Boolean,
     onLookup: (ReaderLookup) -> Unit,
@@ -145,23 +139,40 @@ fun AudioScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Keep a prepared session until the book closes. Readers who never enable audio
+    // do not open files, create a player or start matching text.
+    var prepared by remember(bookKey, isLocalBook) { mutableStateOf(false) }
+    if (!visible && !prepared) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val controller = remember(bookKey, isLocalBook) { AudioController(context, bookKey, isLocalBook, scope) }
-    val bookView = controller.state.readAlong
-    var menuOpen by remember { mutableStateOf(false) }
     val playingView = controller.ready && controller.draft == null && controller.error == null && !controller.loading
-    val compact = bookView && playingView
+    SideEffect { prepared = playingView }
+    DisposableEffect(controller) { onDispose { controller.release() } }
     val lines = controller.lines
-    LaunchedEffect(lines) {
+    LaunchedEffect(controller, lines) {
         if (lines.isNotEmpty()) controller.applyBookText(lines, bookCueText(lines))
     }
+    if (!visible) return
+
+    var lineByLine by rememberSaveable(bookKey) { mutableStateOf(false) }
+    var following by rememberSaveable(bookKey) { mutableStateOf(false) }
+    var playWhenReady by remember { mutableStateOf(false) }
+    val compact = !lineByLine || !playingView
     val readingLines = controller.readingLines
     val activeCue = readingLines.getOrNull(controller.activeIndex)
-    LaunchedEffect(compact, activeCue, readingLines) {
+    LaunchedEffect(playingView, playWhenReady) {
+        if (playWhenReady && playingView) {
+            playWhenReady = false
+            controller.togglePlay()
+        } else if (!controller.loading) {
+            playWhenReady = false
+        }
+    }
+    LaunchedEffect(compact, playingView, following, activeCue, readingLines) {
         val index = controller.activeIndex
         onFollow(
-            activeCue.takeIf { compact },
+            activeCue.takeIf { following && compact && playingView },
             readingLines.getOrNull(index - 1)?.text.orEmpty(),
             readingLines.getOrNull(index + 1)?.text.orEmpty(),
         )
@@ -172,8 +183,8 @@ fun AudioScreen(
     }
     DisposableEffect(controller) {
         onDispose {
+            controller.pause()
             onFollow(null, "", "")
-            controller.release()
         }
     }
     if (controller.conflicts.isNotEmpty()) {
@@ -229,20 +240,10 @@ fun AudioScreen(
             modifier = Modifier.fillMaxWidth()
                 .then(if (compact) Modifier else Modifier.fillMaxSize().statusBarsPadding())
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                // Playback runs with the reader HUD hidden. A modal sheet can briefly
-                // reveal system bars, but opening it must not resize the page behind it.
-                .then(
-                    if (playingView) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom))
-                    else Modifier.navigationBarsPadding(),
-                ),
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom)),
         ) {
-            when {
-                !controller.loading && (controller.draft != null || controller.error != null) -> SetupPane(
-                    controller = controller,
-                    modifier = Modifier.weight(1f),
-                )
-                controller.loading || !controller.ready -> LoadingScreen(Modifier.weight(1f).fillMaxWidth())
-                !bookView -> LineByLineView(
+            if (!compact) {
+                LineByLineView(
                     controller = controller,
                     fontFamily = fontFamily,
                     fontSize = settings.fontSize.toFloat(),
@@ -255,40 +256,34 @@ fun AudioScreen(
                 )
             }
             if (playingView) {
-                Controls(controller)
-            } else if (!controller.loading && (controller.draft != null || controller.error != null)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to book")
-                    }
-                    Text(
-                        text = title,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Box {
-                        IconButton(onClick = { menuOpen = true }, enabled = !controller.loading) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "Audio options")
-                        }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("Change files") }, onClick = {
-                                menuOpen = false
-                                controller.changeFiles()
-                            })
-                            DropdownMenuItem(text = { Text("Use files in book folder") }, onClick = {
-                                menuOpen = false
-                                controller.useFolder()
-                            })
+                Controls(
+                    controller = controller,
+                    lineByLine = lineByLine,
+                    onViewChange = {
+                        lineByLine = it
+                        following = true
+                    },
+                    onNavigate = { following = true },
+                )
+            } else if (controller.loading) {
+                Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
+                    IconButton(onClick = {
+                        playWhenReady = !playWhenReady
+                        following = playWhenReady
+                    }) {
+                        if (playWhenReady) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        } else {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = "Play when ready")
                         }
                     }
+                }
+            } else if (controller.conflicts.isEmpty()) {
+                ReaderSettingsSheet("Audio files", onDismiss = {
+                    if (controller.ready) controller.cancelChanges() else onClose()
+                }) {
+                    SetupPane(controller)
+                    TextButton(onClick = controller::useFolder) { Text("Use files in book folder") }
                 }
             }
         }
@@ -298,7 +293,7 @@ fun AudioScreen(
 // ------------------------------------------------------------------ setup
 
 @Composable
-private fun SetupPane(controller: AudioController, modifier: Modifier = Modifier) {
+private fun SetupPane(controller: AudioController) {
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) controller.setAudio(uri)
     }
@@ -308,7 +303,7 @@ private fun SetupPane(controller: AudioController, modifier: Modifier = Modifier
 
     val files = controller.draft ?: controller.state
     Column(
-        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -588,12 +583,17 @@ private fun LineByLineItem(
 // ------------------------------------------------------------------ controls
 
 @Composable
-private fun Controls(controller: AudioController) {
-    val expanded = controller.state.optionsExpanded
+private fun Controls(
+    controller: AudioController,
+    lineByLine: Boolean,
+    onViewChange: (Boolean) -> Unit,
+    onNavigate: () -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
     if (expanded) {
-        ReaderSettingsSheet("Audio", onDismiss = { controller.setOptionsExpanded(false) }) {
-            ReaderSettingsChoice("View", listOf("Reader", "Line-by-line"), if (controller.state.readAlong) 0 else 1) {
-                controller.setReadAlong(it == 0)
+        ReaderSettingsSheet("Audio", onDismiss = { expanded = false }) {
+            ReaderSettingsChoice("View", listOf("Reader", "Line-by-line"), if (lineByLine) 1 else 0) {
+                onViewChange(it == 1)
             }
             ReaderSettingsChoice("Playback mode", PlayMode.entries.map { it.label }, controller.mode.ordinal, controller.mode.description) {
                 controller.setMode(PlayMode.entries[it])
@@ -601,11 +601,11 @@ private fun Controls(controller: AudioController) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Files", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 OutlinedButton(onClick = {
-                    controller.setOptionsExpanded(false)
+                    expanded = false
                     controller.changeFiles()
                 }) { Text("Change files") }
                 OutlinedButton(onClick = {
-                    controller.setOptionsExpanded(false)
+                    expanded = false
                     controller.useFolder()
                 }) { Text("Use files in book folder") }
             }
@@ -622,7 +622,7 @@ private fun Controls(controller: AudioController) {
                         detectVerticalDragGestures(
                             onDragStart = { distance = 0f },
                             onDragEnd = {
-                                if (abs(distance) > viewConfiguration.touchSlop) controller.setOptionsExpanded(distance < 0)
+                                if (abs(distance) > viewConfiguration.touchSlop) expanded = distance < 0
                             },
                         ) { _, delta -> distance += delta }
                     },
@@ -634,8 +634,8 @@ private fun Controls(controller: AudioController) {
                         .combinedClickable(
                             role = Role.Button,
                             onClickLabel = if (expanded) "Close audio options" else "Open audio options",
-                            onClick = { controller.setOptionsExpanded(!expanded) },
-                            onLongClick = { controller.setOptionsExpanded(true) },
+                            onClick = { expanded = !expanded },
+                            onLongClick = { expanded = true },
                         ),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
@@ -653,7 +653,10 @@ private fun Controls(controller: AudioController) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { controller.step(-1) },
+                        onClick = {
+                            onNavigate()
+                            controller.step(-1)
+                        },
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
@@ -663,7 +666,10 @@ private fun Controls(controller: AudioController) {
                         )
                     }
                     FilledIconButton(
-                        onClick = { controller.togglePlay() },
+                        onClick = {
+                            onNavigate()
+                            controller.togglePlay()
+                        },
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
@@ -673,7 +679,10 @@ private fun Controls(controller: AudioController) {
                         )
                     }
                     IconButton(
-                        onClick = { controller.step(1) },
+                        onClick = {
+                            onNavigate()
+                            controller.step(1)
+                        },
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(

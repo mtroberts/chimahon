@@ -518,20 +518,10 @@ class AudioController(
 
     // ---------------------------------------------------------------- settings
 
-    fun setReadAlong(enabled: Boolean) {
-        state = state.copy(readAlong = enabled)
-        persist()
-    }
-
     fun setMode(next: PlayMode) {
         if (next == mode) return
         pause()
         state = state.copy(mode = next.name, positionMs = null)
-        persist()
-    }
-
-    fun setOptionsExpanded(expanded: Boolean) {
-        state = state.copy(optionsExpanded = expanded)
         persist()
     }
 
