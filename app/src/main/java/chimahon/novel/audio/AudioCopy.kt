@@ -5,7 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import chimahon.novel.data.BookStorage
 import chimahon.novel.data.sameContent
-import chimahon.novel.source.isAudioFile
+import chimahon.novel.source.isAudioOrSubtitleFile
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -94,7 +94,7 @@ internal suspend fun UniFile.copySelection(
             "srt"
         } else {
             original.substringAfterLast('.', "").lowercase()
-                .takeIf { isAudioFile("file.$it") && it != "srt" } ?: "audio"
+                .takeIf { isAudioOrSubtitleFile("file.$it") && it != "srt" } ?: "audio"
         }
         val documentId = if (DocumentsContract.isDocumentUri(context, uri)) DocumentsContract.getDocumentId(uri) else null
         val same = files.firstOrNull {

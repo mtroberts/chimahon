@@ -97,7 +97,7 @@ object LocalNovelFiles {
         var pruned = false
         for ((name, file) in dir.recoverOverwrites(context)) {
             val keepEpub = if (retainedEpub == null) name.endsWith(".epub", true) else name == retainedEpub
-            if (keepEpub || isAudioFile(name) || name.startsWith(".chimahon-import-")) continue
+            if (keepEpub || isAudioOrSubtitleFile(name) || name.startsWith(".chimahon-import-")) continue
             if (runCatching { file.delete() }.getOrDefault(false)) {
                 pruned = true
                 if (name.endsWith(".epub", true)) dir.findFile(importMarker(name))?.delete()
@@ -121,7 +121,7 @@ object LocalNovelFiles {
         // Earlier consolidation could leave the entire legacy extraction to protect a recording.
         // When the public edition exists, use it even on installations that already migrated.
         val legacyWithMedia = readable != null && direct.parentFile == BookStorage.getBooksDirectory(context) &&
-            direct.listFiles()?.any { it.isFile && isAudioFile(it.name) } == true
+            direct.listFiles()?.any { it.isFile && isAudioOrSubtitleFile(it.name) } == true
         if (readable != null && direct != extractedCacheDir(context, stableId) && !legacyWithMedia) return readable
         return ensureExtracted(context, stableId) ?: readable
     }
