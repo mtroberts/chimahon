@@ -682,7 +682,7 @@ private fun Controls(controller: AudiobookController) {
                         )
                     }
                 }
-                AudiobookSpeedPicker(controller.state.speed, controller::setSpeed, Modifier.weight(1f))
+                AudiobookSpeedControl(controller.state.speed, controller::setSpeed, Modifier.weight(1f))
             }
         }
     }
