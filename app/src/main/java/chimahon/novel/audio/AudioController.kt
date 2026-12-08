@@ -151,6 +151,14 @@ class AudioController(
         persist()
     }
 
+    internal var revealRequest by mutableIntStateOf(0)
+        private set
+
+    internal fun revealLine() {
+        following = true
+        revealRequest++
+    }
+
     internal var following by mutableStateOf(false)
     private var playbackActive = false
 

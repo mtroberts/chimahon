@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -417,7 +419,7 @@ private fun LineByLineView(
             }
         }
 
-        LaunchedEffect(controller.activeIndex) {
+        LaunchedEffect(controller.activeIndex, controller.revealRequest) {
             // Taps and the previous/next buttons change the active line without touching the
             // list: move the list so that line lands on the viewer strip.
             val index = controller.activeIndex
@@ -537,12 +539,23 @@ internal fun AudioPlaybackPill(controller: AudioController, onPlayPause: () -> U
     ) {
         Row {
             IconButton(enabled = controller.ready, onClick = {
-                controller.following = true
+                controller.revealLine()
                 controller.step(-1)
             }) {
                 Icon(Icons.Filled.SkipPrevious, "Previous line", Modifier.size(20.dp))
             }
-            IconButton(enabled = controller.ready, onClick = onPlayPause) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .combinedClickable(
+                        enabled = controller.ready,
+                        role = Role.Button,
+                        onClick = onPlayPause,
+                        onLongClickLabel = "Show current audio line",
+                        onLongClick = controller::revealLine,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
                 val playing = controller.isPlaying
                 Icon(
                     if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -551,7 +564,7 @@ internal fun AudioPlaybackPill(controller: AudioController, onPlayPause: () -> U
                 )
             }
             IconButton(enabled = controller.ready, onClick = {
-                controller.following = true
+                controller.revealLine()
                 controller.step(1)
             }) {
                 Icon(Icons.Filled.SkipNext, "Next line", Modifier.size(20.dp))

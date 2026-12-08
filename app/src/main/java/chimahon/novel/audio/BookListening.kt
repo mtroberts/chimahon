@@ -161,7 +161,7 @@ internal class BookListening private constructor(
                     updateEntry(Entry.OFF)
                 }
             }
-            val matcher = remember(reader) { ReaderAudioText(reader) }
+            val matcher = remember(reader, showingDial) { ReaderAudioText(reader).apply { lastRevealRequest = audio.revealRequest } }
             val source = audio.lines
             LaunchedEffect(matcher, source) {
                 if (source.isNotEmpty() && audio.readingLines === source) {
@@ -176,9 +176,15 @@ internal class BookListening private constructor(
                 DisposableEffect(reader) {
                     onDispose { reader.bridge.send(WebViewCommand.FollowCue(null, -1, "", "")) }
                 }
-                LaunchedEffect(matcher, lines, index) {
+                LaunchedEffect(matcher, lines, index, audio.revealRequest) {
+                    val navigation = when {
+                        matcher.lastRevealRequest != audio.revealRequest -> WebViewCommand.CueNavigation.REVEAL
+                        audio.isPlaying && audio.mode == PlayMode.CONTINUOUS -> WebViewCommand.CueNavigation.ADVANCE
+                        else -> WebViewCommand.CueNavigation.HIGHLIGHT
+                    }
+                    matcher.lastRevealRequest = audio.revealRequest
                     lines.getOrNull(index)?.let {
-                        matcher.followAudioCue(it, lines.getOrNull(index - 1)?.text.orEmpty(), lines.getOrNull(index + 1)?.text.orEmpty())
+                        matcher.followAudioCue(it, lines.getOrNull(index - 1)?.text.orEmpty(), lines.getOrNull(index + 1)?.text.orEmpty(), navigation)
                     }
                 }
             }

@@ -405,12 +405,23 @@ private class ReaderAndroidWebView(
 
     fun followCue(command: WebViewCommand.FollowCue) {
         audioCue = command.takeIf { it.text != null }
+        if (command.targetUrl != null && command.targetUrl != currentUrl) return
         val text = command.text?.let(::jsString) ?: "null"
         val chapter = currentUrl
         val args = "$text, ${command.index}, ${jsString(command.before)}, ${jsString(command.after)}"
-        val script = "window.hoshiReader?.followCue?.($args) && window.hoshiReader.calculateProgress()"
+        val script = """
+            (() => {
+                const result = window.hoshiReader?.followCue?.($args, '${command.navigation.name}');
+                return result === true ? window.hoshiReader.calculateProgress() : result;
+            })()
+        """.trimIndent()
         evaluateJavascript(script) { result ->
-            if (audioCue == command && currentUrl == chapter) {
+            val current = audioCue === command && currentUrl == chapter
+            val needsChapter = result == "\"chapter\"" || (isImageOnly && command.navigation == WebViewCommand.CueNavigation.REVEAL)
+            command.onChapterNeeded?.invoke(current && needsChapter)
+            if (current) {
+                // A normal chapter load or rotation may restore the highlight, never a spent navigation action.
+                audioCue = command.copy(navigation = WebViewCommand.CueNavigation.HIGHLIGHT, targetUrl = chapter, onChapterNeeded = null)
                 result?.toDoubleOrNull()?.let { progress ->
                     pendingProgress = progress
                     onProgressChanged(progress)

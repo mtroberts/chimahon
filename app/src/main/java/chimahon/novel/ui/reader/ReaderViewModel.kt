@@ -64,7 +64,16 @@ sealed interface WebViewCommand {
     data class ChangeFocusMode(val focusMode: Boolean) : WebViewCommand
     data class Paginate(val forward: Boolean) : WebViewCommand
     data class FindVisibleAudioLine(val lines: List<String>, val active: Int, val onResult: (Int?) -> Unit) : WebViewCommand
-    data class FollowCue(val text: String?, val index: Int, val before: String, val after: String) : WebViewCommand
+    enum class CueNavigation { HIGHLIGHT, ADVANCE, REVEAL }
+    data class FollowCue(
+        val text: String?,
+        val index: Int,
+        val before: String,
+        val after: String,
+        val navigation: CueNavigation = CueNavigation.HIGHLIGHT,
+        val targetUrl: String? = null,
+        val onChapterNeeded: ((Boolean) -> Unit)? = null,
+    ) : WebViewCommand
     data object ClearSelection : WebViewCommand
     data class HighlightSelection(val charCount: Int) : WebViewCommand
     data class GetSelectionRects(val charCount: Int, val startOffset: Int, val onResult: (String) -> Unit) : WebViewCommand
@@ -1274,7 +1283,7 @@ class ReaderViewModel(
      * file books resolve to their real path, virtual books to the stable
      * package-shaped URL the view, dedupe and link matching all share.
      */
-    private fun chapterFileUrl(spineIndex: Int): String? {
+    internal fun chapterFileUrl(spineIndex: Int): String? {
         val href = document.getChapterHref(spineIndex) ?: return null
         val baseDir = document.extractedDir ?: rootUrl
         return "file://${File(baseDir, href).absolutePath.replace("\\", "/")}"

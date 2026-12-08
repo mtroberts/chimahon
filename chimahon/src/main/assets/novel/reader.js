@@ -29,24 +29,28 @@ window.hoshiReader = {
         return this.audioIndex;
     },
 
+    audioRangeVisible: function(range) {
+        return Array.from(range.getClientRects()).some(r => r.width > 0 && r.height > 0 &&
+            r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight);
+    },
+
     visibleAudioCue: function(lines, active) {
         const { text, offsets } = this.audioTextIndex();
         if (!offsets.length) return null;
         const range = document.createRange();
         // Find the first and last visible character in reading order, including split columns.
-        function edge(lo, hi, last) {
+        const edge = (lo, hi, last) => {
             const [firstNode, firstOffset] = offsets[lo];
             const [lastNode, lastOffset] = offsets[hi];
             range.setStart(firstNode, firstOffset);
             range.setEnd(lastNode, lastOffset + 1);
-            if (!Array.from(range.getClientRects()).some(r => r.width > 0 && r.height > 0 &&
-                r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight)) return -1;
+            if (!this.audioRangeVisible(range)) return -1;
             if (lo === hi) return lo;
             const mid = Math.floor((lo + hi) / 2);
             const found = last ? edge(mid + 1, hi, true) : edge(lo, mid, false);
             if (found >= 0) return found;
             return last ? edge(lo, mid, true) : edge(mid + 1, hi, false);
-        }
+        };
         const first = edge(0, offsets.length - 1, false);
         if (first < 0) return null;
         const end = edge(first, offsets.length - 1, true) + 1;
@@ -89,7 +93,7 @@ window.hoshiReader = {
         return match.index;
     },
 
-    followCue: function(text, index, before = '', after = '') {
+    followCue: function(text, index, before = '', after = '', navigation = 'HIGHLIGHT') {
         const highlights = window.CSS?.highlights;
         highlights?.delete('audio');
         if (!text) {
@@ -105,7 +109,20 @@ window.hoshiReader = {
             ? chapter.text.lastIndexOf(needle, previous.start - 1)
             : chapter.text.indexOf(needle, previous ? previous.start + Number(index > previous.index) : 0);
         if (start < 0) start = chapter.text.indexOf(needle);
-        if (start < 0) return false;
+        const range = document.createRange();
+        const passageVisible = (start, end = start) => {
+            const [first, from] = chapter.offsets[start];
+            const [last, to] = chapter.offsets[end];
+            range.setStart(first, from);
+            range.setEnd(last, to + 1);
+            return this.audioRangeVisible(range);
+        };
+        const advancing = navigation === 'ADVANCE' && previous?.index === index - 1 &&
+            previous.end !== undefined && passageVisible(previous.start, previous.end);
+        if (start < 0) {
+            this.audioCursor = null;
+            return navigation === 'REVEAL' || (advancing && passageVisible(chapter.offsets.length - 1)) ? 'chapter' : false;
+        }
         // A restored cue or a jump can land on dialogue that occurs several times.
         // Use the adjacent subtitles to distinguish occurrences in this chapter.
         if (!previous || Math.abs(index - previous.index) > 1) {
@@ -122,8 +139,7 @@ window.hoshiReader = {
                 }
             }
         }
-        this.audioCursor = { start, index };
-        const range = document.createRange();
+        this.audioCursor = { start, index, end: start + needle.length - 1 };
         const first = chapter.offsets[start];
         const last = chapter.offsets[start + needle.length - 1];
         range.setStart(first[0], first[1]);
@@ -137,6 +153,7 @@ window.hoshiReader = {
             }
             highlights.set('audio', new Highlight(range));
         }
+        if (navigation !== 'REVEAL' && (!advancing || start <= previous.start || this.audioRangeVisible(range))) return false;
         const rect = this.getRect(range);
         if (this.continuousMode) {
             const el = document.scrollingElement;
