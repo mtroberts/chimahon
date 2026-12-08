@@ -1,12 +1,10 @@
 package chimahon.novel.data
 
-import com.hippo.unifile.UniFile
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.EOFException
-import java.io.File
 import java.io.InputStream
 
 internal suspend fun InputStream.readLimited(limit: Int, overflowMessage: String): ByteArray {
@@ -37,10 +35,4 @@ internal fun sameContent(first: InputStream, second: InputStream, checkActive: (
         }
         for (i in 0 until count) if (left[i] != right[i]) return false
     }
-}
-
-internal fun File.writeVerifiedTo(document: UniFile) {
-    inputStream().use { input -> document.openOutputStream().use { output -> input.copyTo(output) } }
-    val complete = inputStream().use { input -> document.openInputStream().use { sameContent(input, it) } }
-    check(complete) { "Incomplete EPUB copy" }
 }

@@ -77,7 +77,7 @@ internal fun UniFile.discover(
     }
     val lastAudio = previous(state.audioUri, state.audioName, survivingAudio)
     val lastSrt = previous(state.srtUri, state.srtName, survivingSrt)
-    val epub = LocalNovelFiles.sourceEpub(files, name)?.name
+    val epub = LocalNovelFiles.sourceEpub(files)?.name
     val (audio, srt) = matchAudioFiles(uris.keys, lastAudio, lastSrt, epub, name) ?: return null
     return state.copy(audioUri = uris.getValue(audio), audioName = audio, srtUri = uris.getValue(srt), srtName = srt)
 }

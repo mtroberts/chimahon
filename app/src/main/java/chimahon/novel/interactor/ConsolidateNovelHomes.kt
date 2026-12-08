@@ -2,7 +2,6 @@ package chimahon.novel.interactor
 
 import android.app.Application
 import android.content.Context
-import chimahon.novel.data.BookImporter
 import chimahon.novel.data.BookStorage
 import chimahon.novel.source.LocalNovelFiles
 import chimahon.novel.source.NovelLocalSource
@@ -108,7 +107,7 @@ class ConsolidateNovelHomes(
             val targetUni = publicDir
                 ?: publicUni.createDirectory(slot)
                 ?: return logSkip(slot, "cannot create public slot")
-            BookImporter.writePublicEpub(targetUni, "$slot.epub", bundledEpub)
+            if (!copyEpubToUni(bundledEpub, targetUni)) return logSkip(slot, "epub copy failed, source kept")
             repointRow(novel, folder, slot)
             deletePrivateTree(folder)
             refreshCover(novel, slot)
@@ -137,6 +136,15 @@ class ConsolidateNovelHomes(
     private fun findBundledEpub(privateDir: File): File? =
         privateDir.listFiles()
             ?.firstOrNull { it.isFile && it.extension.equals("epub", ignoreCase = true) }
+
+    private fun copyEpubToUni(src: File, uniDir: UniFile): Boolean = runCatching {
+        val name = "${uniDir.name ?: src.nameWithoutExtension}.epub"
+        uniDir.findFile(name)?.delete()
+        val dest = uniDir.createFile(name) ?: return false
+        val out = dest.openOutputStream() ?: return false
+        src.inputStream().use { input -> out.use { output -> input.copyTo(output) } }
+        dest.length() == src.length() && dest.length() > 0
+    }.getOrDefault(false)
 
     private suspend fun repointRow(novel: Novel, folder: String?, slot: String) {
         val newUrl = NovelLocalSource.novelUrl(slot)

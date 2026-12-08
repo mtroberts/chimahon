@@ -10,7 +10,6 @@ import chimahon.novel.source.LocalNovelFiles
 import chimahon.novel.source.isAudioOrSubtitleFile
 import chimahon.novel.source.recoverOverwrites
 import chimahon.novel.source.userAttachments
-import chimahon.novel.source.verifyListing
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
@@ -85,7 +84,7 @@ object BookImporter {
             normaliseTree(workDir)
 
             if (stableFolderId != null) {
-                require(LocalNovelFiles.opdsFolder.matches(stableFolderId)) { "Invalid book folder identity" }
+                require(stableFolderId.matches(Regex("opds_[0-9a-f]{32}"))) { "Invalid book folder identity" }
                 return@withContext LocalNovelFiles.mutationLock.withLock {
                     importStableBook(
                         context, stableFolderId, workFile, workDir, title, author,
@@ -104,20 +103,9 @@ object BookImporter {
                 ) ?: return@withContext ImportResult(error = "Could not create book folder")
                 val dirName = uniDir.name ?: title
                 LocalNovelFiles.mutationLock.withLock {
-                    // A title-folder reimport replaces the old contents after the new EPUB is complete.
-                    uniDir.recoverOverwrites(context)
-                    val previous = checkNotNull(uniDir.listFiles())
-                    if (uniDir.uri.scheme == "content") uniDir.verifyListing(context, previous.map { checkNotNull(it.name) })
-                    val name = "$dirName.epub"
-                    val copyName = if (previous.any { it.name == name }) "${java.util.UUID.randomUUID()}.epub" else name
-                    val output = writePublicEpub(uniDir, copyName, workFile)
-                    for (file in previous) {
-                        if (!isAudioOrSubtitleFile(file.name) && file.exists()) {
-                            check(file.delete()) { "Could not replace book files" }
-                        }
+                    if (!importPublicEpub(uniDir, "$dirName.epub", workFile, context)) {
+                        return@withContext ImportResult(error = "Could not write EPUB file")
                     }
-                    if (copyName != name) output.renameTo(name)
-                    LocalNovelFiles.extractedCacheDir(context, dirName).deleteRecursively()
                 }
                 return@withContext ImportResult(
                     metadata = BookMetadata(
@@ -201,11 +189,11 @@ object BookImporter {
             val directory = publicRoot.findFile(id)?.takeIf { it.isDirectory }
                 ?: publicRoot.createDirectory(id) ?: error("Could not create book folder")
             replaceCatalogEpub(directory, id, epub)
-            LocalNovelFiles.extractedCacheDir(context, id).deleteRecursively()
+            File(LocalNovelFiles.extractedCacheDir(context, id), ".staged").delete()
         } else {
             val root = targetRoot ?: BookStorage.getBooksDirectory(context).apply { mkdirs() }
             val destination = File(root, id)
-            replaceLocalBook(destination, extracted, epub)
+            replaceStagedBook(destination, extracted, epub, attachmentsIn(destination))
         }
         return ImportResult(metadata = BookMetadata(
             id = id, title = title, author = author, folder = id,
@@ -213,36 +201,35 @@ object BookImporter {
         ))
     }
 
-    internal fun writePublicEpub(directory: UniFile, name: String, epub: File): UniFile {
-        val markerName = LocalNovelFiles.importMarker(name)
-        val marker = directory.findFile(markerName) ?: directory.createFile(markerName) ?: error("Could not stage EPUB")
-        check(marker.name == markerName) { "Unexpected staging filename" }
-        marker.openOutputStream().use { it.write(0) }
-        val output = directory.createFile(name) ?: run {
-            marker.delete()
-            error("Could not create EPUB")
+    internal fun importPublicEpub(directory: UniFile, name: String, epub: File, context: Context? = null): Boolean {
+        directory.recoverOverwrites(context)
+        val files = checkNotNull(directory.listFiles())
+        files.filterNot { it.isFile && isAudioOrSubtitleFile(it.name) }.forEach { runCatching { it.delete() } }
+        val written = runCatching {
+            val output = directory.createFile(name) ?: error("Could not create EPUB")
+            epub.inputStream().use { input -> output.openOutputStream().use { input.copyTo(it) } }
+            directory.findFile(name) != null
+        }.getOrDefault(false)
+        if (!written) {
+            directory.findFile(name)?.delete()
+            if (directory.listFiles()?.isEmpty() == true) directory.delete()
         }
-        try {
-            check(output.name == name) { "Unexpected EPUB filename" }
-            epub.writeVerifiedTo(output)
-            marker.openOutputStream().use { it.write(1) }
-        } catch (error: Throwable) {
-            if (output.delete()) marker.delete()
-            throw error
-        }
-        marker.delete()
-        return output
+        return written
     }
 
     internal fun replaceCatalogEpub(directory: UniFile, id: String, epub: File) {
-        val name = "$id.epub"
         val transaction = java.util.UUID.randomUUID()
+        val name = "$id.epub"
         val staged = directory.createFile("$transaction.part") ?: error("Could not stage book")
         val previous = directory.findFile(name)
         var backedUp = false
         var committed = false
         try {
-            epub.writeVerifiedTo(staged)
+            epub.inputStream().use { input ->
+                staged.openOutputStream()?.use { output -> input.copyTo(output) }
+                    ?: error("Could not write EPUB")
+            }
+            check(staged.length() == epub.length()) { "Incomplete EPUB copy" }
             if (previous != null) {
                 check(previous.renameTo("$transaction.backup")) { "Could not preserve previous EPUB" }
                 backedUp = true
@@ -250,16 +237,42 @@ object BookImporter {
             check(staged.renameTo(name)) { "Could not finish EPUB import" }
             committed = true
             if (backedUp) previous?.delete()
-            directory.findFile(LocalNovelFiles.importMarker(name))?.delete()
+        } catch (error: Throwable) {
+            if (!committed && backedUp) previous?.renameTo(name)
+            throw error
         } finally {
-            if (!committed) {
-                if (backedUp) previous?.renameTo(name)
-                staged.delete()
-            }
+            // After rename, the UniFile points to the final EPUB; delete only a remaining staging file.
+            directory.findFile("$transaction.part")?.delete()
         }
+        // Older fork releases could leave a marker hiding this filename.
+        directory.findFile(LocalNovelFiles.importMarker(name))?.delete()
     }
 
     internal fun replaceLocalBook(destination: File, extracted: File, epub: File) {
+        val attachments = attachmentsIn(destination)
+        if (attachments.isNotEmpty()) {
+            replaceStagedBook(destination, extracted, epub, attachments)
+            return
+        }
+        if (destination.exists()) destination.deleteRecursively()
+        val moved = extracted.renameTo(destination) || runCatching {
+            extracted.copyRecursively(destination, overwrite = true)
+            extracted.deleteRecursively()
+            true
+        }.getOrDefault(false)
+        if (!moved || !BookStorage.hasImportedBookContent(destination)) {
+            destination.deleteRecursively()
+            error("Could not write book files")
+        }
+        runCatching { epub.copyTo(File(destination, "${destination.name}.epub"), overwrite = true) }
+    }
+
+    private fun attachmentsIn(directory: File): List<File> {
+        if (directory.isDirectory) checkNotNull(UniFile.fromFile(directory)).recoverOverwrites()
+        return directory.userAttachments()
+    }
+
+    private fun replaceStagedBook(destination: File, extracted: File, epub: File, attachments: List<File>) {
         val transaction = java.util.UUID.randomUUID()
         val root = destination.parentFile
         val id = destination.name
@@ -268,9 +281,8 @@ object BookImporter {
         var backedUp = false
         var committed = false
         try {
-            if (!extracted.renameTo(staged)) extracted.copyRecursively(staged, overwrite = false)
-            if (destination.isDirectory) checkNotNull(UniFile.fromFile(destination)).recoverOverwrites()
-            destination.userAttachments().forEach {
+            extracted.copyRecursively(staged, overwrite = false)
+            attachments.forEach {
                 val target = File(staged, it.name)
                 if (target.exists()) {
                     val identical = it.length() == target.length() && it.inputStream().use { existing ->

@@ -61,27 +61,22 @@ object LocalNovelFiles {
         if (stableId.isBlank()) return null
         val bookUni = publicRootUni(context)?.findFile(stableId)
             ?.takeIf { it.isDirectory } ?: return null
-        return sourceEpub(bookUni.listFiles().orEmpty().asList(), stableId)
+        return sourceEpub(bookUni.listFiles().orEmpty().asList())
     }
 
     internal fun importMarker(name: String) = ".chimahon-import-${UUID.nameUUIDFromBytes(name.encodeToByteArray())}.part"
 
-    internal val opdsFolder = Regex("opds_[0-9a-f]{32}")
-
-    internal fun sourceEpub(files: List<UniFile>, folder: String? = null): UniFile? {
+    internal fun sourceEpub(files: List<UniFile>): UniFile? {
         val markers = files.filter { it.name?.startsWith(".chimahon-import-") == true }.associateBy { it.name }
         // Older builds could leave an incomplete EPUB beside its import marker.
-        val candidates = files.asSequence()
+        return files.asSequence()
             .filter { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true }
             .filter { file ->
                 if (markers.isEmpty()) return@filter true
                 val marker = markers[importMarker(file.name.orEmpty())]
                 marker == null || marker.openInputStream().use { it.read() == 1 }
             }
-        if (folder != null && opdsFolder.matches(folder)) {
-            candidates.firstOrNull { it.name == "$folder.epub" }?.let { return it }
-        }
-        return candidates.maxByOrNull { it.length() }
+            .maxByOrNull { it.length() }
     }
 
     /** A public book folder exists (any scheme) — light check, never extracts. */

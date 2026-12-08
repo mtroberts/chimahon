@@ -14,7 +14,26 @@ import java.util.zip.ZipOutputStream
 
 class AudioFolderTest {
     @Test
-    fun `catalog edition takes precedence over a larger companion EPUB`(@TempDir dir: File) {
+    fun `public reimport replaces the named EPUB and preserves loose media even on write failure`(@TempDir root: File) {
+        val dir = File(root, "Novel").apply { mkdir() }
+        val folder = checkNotNull(UniFile.fromFile(dir))
+        val epub = File(root, "incoming.epub").apply { writeText("first") }
+        BookImporter.importPublicEpub(folder, "Novel.epub", epub) shouldBe true
+        dir.list()?.toSet() shouldBe setOf("Novel.epub")
+        val audio = File(dir, "voice.mp3").apply { writeText("voice") }
+        val srt = File(dir, "voice.srt").apply { writeText("subtitles") }
+        epub.writeText("second")
+        BookImporter.importPublicEpub(folder, "Novel.epub", epub) shouldBe true
+        File(dir, "Novel.epub").readText() shouldBe "second"
+        epub.delete()
+        BookImporter.importPublicEpub(folder, "Novel.epub", epub) shouldBe false
+        dir.list()?.toSet() shouldBe setOf("voice.mp3", "voice.srt")
+        audio.readText() shouldBe "voice"
+        srt.readText() shouldBe "subtitles"
+    }
+
+    @Test
+    fun `catalog replacement preserves the companion and upstream reading order`(@TempDir dir: File) {
         val id = "opds_" + "1234abcd".repeat(4)
         val edition = File(dir, "$id.epub").apply { writeText("old edition") }
         val companion = File(dir, "companion.epub").apply { writeText("larger companion") }
@@ -24,8 +43,7 @@ class AudioFolderTest {
         edition.readText() shouldBe "new"
         companion.readText() shouldBe "larger companion"
         val files = checkNotNull(folder.listFiles()).asList()
-        LocalNovelFiles.sourceEpub(files, id)?.name shouldBe "$id.epub"
-        LocalNovelFiles.sourceEpub(files, "local")?.name shouldBe "companion.epub"
+        LocalNovelFiles.sourceEpub(files)?.name shouldBe "companion.epub"
     }
 
     @Test
