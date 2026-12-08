@@ -9,10 +9,48 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class AudioFolderTest {
+    @Test
+    fun `discovery recovers both new files as one import after a restart`(@TempDir root: File) {
+        for (published in 0..2) {
+            for (commit in listOf(false, true)) {
+                if (commit && published < 2) continue
+                val dir = File(root, "$published-$commit").apply { mkdir() }
+                val folder = checkNotNull(UniFile.fromFile(dir))
+                File(dir, "existing.mp3").writeText("other recording")
+                val transaction = AudioCopy()
+                val names = listOf("new.srt", "new.mp3")
+                names.forEachIndexed { index, name ->
+                    val digest = MessageDigest.getInstance("SHA-256").digest(name.toByteArray())
+                    transaction.recordCreation(folder, name, "staging-$index", digest.joinToString("") { "%02x".format(it) })
+                    if (index < published) File(dir, name).writeText(name)
+                }
+                if (commit) transaction.commit()
+                repeat(2) { folder.recoverOverwrites() }
+                dir.list()?.toSet() shouldBe if (commit) names.toSet() + "existing.mp3" else setOf("existing.mp3")
+            }
+        }
+    }
+
+    @Test
+    fun `recovery preserves a changed target and a competing file before publication`(@TempDir dir: File) {
+        val folder = checkNotNull(UniFile.fromFile(dir))
+        val digest = MessageDigest.getInstance("SHA-256").digest("original".toByteArray()).joinToString("") { "%02x".format(it) }
+        val transaction = AudioCopy()
+        transaction.recordCreation(folder, "changed.srt", "gone.part", digest)
+        transaction.recordCreation(folder, "other.mp3", "pending.part", digest)
+        File(dir, "pending.part").writeText("original")
+        File(dir, "changed.srt").writeText("user edit")
+        File(dir, "other.mp3").writeText("original")
+        folder.recoverOverwrites()
+        File(dir, "changed.srt").readText() shouldBe "user edit"
+        File(dir, "other.mp3").readText() shouldBe "original"
+    }
+
     @Test
     fun `public reimport replaces the named EPUB and preserves loose media even on write failure`(@TempDir root: File) {
         val dir = File(root, "Novel").apply { mkdir() }

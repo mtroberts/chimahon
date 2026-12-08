@@ -7,7 +7,6 @@ import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -18,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import chimahon.anki.LazyAnkiSentenceAudioProvider
 import chimahon.novel.source.LocalNovelFiles
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -25,15 +25,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.library.service.AutomaticListening
 import tachiyomi.domain.library.service.NovelLibraryPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * Tracks the active subtitle from playback in continuous mode. In cue modes,
@@ -71,7 +68,7 @@ class AudioController(
     val hasFiles: Boolean
         get() = state.audioUri != null && state.srtUri != null
 
-    private var player: MediaPlayer? = null
+    private var player: ListeningPlayer? = null
     private var loadJob: Job? = null
     private var pollJob: Job? = null
     private var watchdogJob: Job? = null
@@ -128,7 +125,12 @@ class AudioController(
             val srt = canRead(saved.srtUri)
             if (audio && srt) return@withContext saved
             LocalNovelFiles.mutationLock.withLock {
-                runCatching { audioFolder(context, bookKey)?.discover(saved, audio, srt) }.getOrNull()
+                runCatching {
+                    audioFolder(context, bookKey)?.run {
+                        recoverLinkedAudio(context, null)
+                        discover(saved, audio, srt)
+                    }
+                }.getOrNull()
             }
         }
         if (!ready && !loading && state == saved) {
@@ -318,12 +320,6 @@ class AudioController(
                     throw e
                 }
                 releasePlayer()
-                mp.setOnSeekCompleteListener { finishSeek(it) }
-                mp.setOnCompletionListener { if (it === player) pause() }
-                mp.setOnErrorListener { failed, what, extra ->
-                    if (failed === player) playbackFailed("Audio error ($what/$extra)")
-                    true
-                }
                 player = mp
                 appliedSpeed = 1f
                 lines = parsed
@@ -346,7 +342,7 @@ class AudioController(
                 ready = true
             } catch (prompt: ConfirmAudioOverwrite) {
                 conflicts = prompt.files
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val failed = opening
@@ -381,24 +377,18 @@ class AudioController(
             ?: error("Could not read subtitles")
     }
 
-    private suspend fun createPlayer(uri: Uri): MediaPlayer = suspendCancellableCoroutine { cont ->
-        val mp = MediaPlayer()
-        cont.invokeOnCancellation { runCatching { mp.release() } }
+    private suspend fun createPlayer(uri: Uri): ListeningPlayer {
+        val mp = ListeningPlayer(
+            seekComplete = ::finishSeek,
+            complete = { if (it === player) pause() },
+            failed = { source, message -> if (source === player) playbackFailed(message) },
+        )
         try {
-            mp.setAudioAttributes(audioAttributes)
-            mp.setDataSource(context, uri)
-            mp.setOnPreparedListener { if (cont.isActive) cont.resume(mp) }
-            mp.setOnErrorListener { _, what, extra ->
-                if (cont.isActive) {
-                    runCatching { mp.release() }
-                    cont.resumeWithException(IllegalStateException("MediaPlayer $what/$extra"))
-                }
-                true
-            }
-            mp.prepareAsync()
-        } catch (e: Exception) {
-            runCatching { mp.release() }
-            if (cont.isActive) cont.resumeWithException(e)
+            mp.prepare(context, uri, audioAttributes)
+            return mp
+        } catch (e: Throwable) {
+            mp.release()
+            throw e
         }
     }
 
@@ -450,24 +440,16 @@ class AudioController(
 
     // MediaPlayer does not identify the seek in its callback. Wait for the outstanding
     // seek before issuing the latest tap, so an older callback cannot start the wrong cue.
-    private fun seekAndPlay(mp: MediaPlayer, startMs: Long) {
-        try {
-            if (mp.currentPosition.toLong() == startMs) {
-                startPlayer(mp)
-                return
-            }
-            seekingToMs = startMs
-            mp.seekTo(startMs, MediaPlayer.SEEK_CLOSEST)
-            watchdogJob = scope.launch {
-                delay(SEEK_TIMEOUT_MS)
-                playbackFailed("Timed out seeking in the audio. Reopen the audio to retry.")
-            }
-        } catch (e: IllegalStateException) {
-            playbackFailed("Could not seek in the audio (${e.message})")
+    private fun seekAndPlay(mp: ListeningPlayer, startMs: Long) {
+        seekingToMs = startMs
+        mp.seek(startMs)
+        watchdogJob = scope.launch {
+            delay(SEEK_TIMEOUT_MS)
+            playbackFailed("Timed out seeking in the audio. Reopen the audio to retry.")
         }
     }
 
-    private fun finishSeek(mp: MediaPlayer) {
+    private fun finishSeek(mp: ListeningPlayer) {
         if (mp !== player) return
         val completed = seekingToMs ?: return
         seekingToMs = null
@@ -483,29 +465,23 @@ class AudioController(
         error = message
     }
 
-    private fun startPlayer(mp: MediaPlayer) {
+    private fun startPlayer(mp: ListeningPlayer) {
         pendingStartMs = null
-        runCatching {
-            // Changing the speed on a prepared MediaPlayer also starts it, so it is only
-            // touched when the speed really changed; start() below is then harmless.
-            if (appliedSpeed != state.speed && !applySpeed(mp, state.speed)) {
-                state = state.copy(speed = appliedSpeed)
-                persist()
-            }
-            mp.start()
-            isPlaying = true
-            startPolling(mp)
-        }.onFailure {
-            playbackFailed("Playback failed (${it.message ?: it.javaClass.simpleName})")
-        }
+        // Setting playbackParams on a prepared MediaPlayer can start it.
+        if (appliedSpeed != state.speed) applySpeed(mp, state.speed)
+        mp.start()
+        isPlaying = true
+        startPolling(mp)
     }
 
-    private fun startPolling(mp: MediaPlayer) {
+    private fun startPolling(mp: ListeningPlayer) {
         pollJob?.cancel()
         pollJob = scope.launch {
             while (isActive) {
                 val position = try {
-                    mp.currentPosition
+                    mp.readPosition()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: IllegalStateException) {
                     playbackFailed("Could not read the audio position (${e.message})")
                     break
@@ -531,13 +507,13 @@ class AudioController(
         pendingStartMs = null
         resumeOnPlay = false
         pollJob?.cancel()
-        runCatching { if (player?.isPlaying == true) player?.pause() }
+        player?.pause()
         isPlaying = false
     }
 
     fun pause() {
         if (isPlaying && pendingStartMs == null && mode == PlayMode.CONTINUOUS) {
-            val position = runCatching { player?.currentPosition?.toLong() }.getOrNull()
+            val position = runCatching { player?.position?.toLong() }.getOrNull()
             if (position != null) {
                 while (activeIndex < lines.lastIndex && lines[activeIndex + 1].startMs <= position) activeIndex++
                 state = state.copy(positionMs = position)
@@ -620,22 +596,20 @@ class AudioController(
 
     fun setSpeed(next: Float) {
         val mp = player
-        if (mp != null && isPlaying && pendingStartMs == null && !applySpeed(mp, next)) return
+        if (mp != null && isPlaying && pendingStartMs == null) applySpeed(mp, next)
         state = state.copy(speed = next)
         persist()
     }
 
-    private fun applySpeed(mp: MediaPlayer, speed: Float): Boolean {
-        return try {
-            mp.playbackParams = mp.playbackParams.setSpeed(speed)
-            appliedSpeed = speed
-            true
-        } catch (_: IllegalArgumentException) {
-            Toast.makeText(context, "This recording does not support that playback speed.", Toast.LENGTH_SHORT).show()
-            false
-        } catch (_: IllegalStateException) {
-            Toast.makeText(context, "Playback speed is unavailable right now.", Toast.LENGTH_SHORT).show()
-            false
+    private fun applySpeed(mp: ListeningPlayer, speed: Float) {
+        appliedSpeed = speed
+        mp.setSpeed(speed) { previous ->
+            if (mp === player && state.speed == speed) {
+                appliedSpeed = previous
+                state = state.copy(speed = previous)
+                persist()
+                Toast.makeText(context, "This recording does not support that playback speed.", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

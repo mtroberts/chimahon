@@ -108,7 +108,6 @@ window.hoshiReader = {
         let start = previous && index < previous.index
             ? chapter.text.lastIndexOf(needle, previous.start - 1)
             : chapter.text.indexOf(needle, previous ? previous.start + Number(index > previous.index) : 0);
-        if (start < 0) start = chapter.text.indexOf(needle);
         const range = document.createRange();
         const passageVisible = (start, end = start) => {
             const [first, from] = chapter.offsets[start];
@@ -119,6 +118,8 @@ window.hoshiReader = {
         };
         const advancing = navigation === 'ADVANCE' && previous?.index === index - 1 &&
             previous.end !== undefined && passageVisible(previous.start, previous.end);
+        // Forward narration must not wrap to earlier dialogue in this chapter.
+        if (start < 0 && !advancing) start = chapter.text.indexOf(needle);
         if (start < 0) {
             this.audioCursor = null;
             return navigation === 'REVEAL' || (advancing && passageVisible(chapter.offsets.length - 1)) ? 'chapter' : false;

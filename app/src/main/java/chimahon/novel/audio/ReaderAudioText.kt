@@ -36,7 +36,7 @@ internal class ReaderAudioText(private val reader: ReaderViewModel) {
         val target = withContext(Dispatchers.IO) {
             val indices = reader.document.linearSpineItems.indices
             val candidates = sequence {
-                yield(current)
+                if (navigation == WebViewCommand.CueNavigation.REVEAL) yield(current)
                 for (distance in 1 until indices.count()) {
                     if (current + distance in indices) yield(current + distance)
                     if (navigation == WebViewCommand.CueNavigation.REVEAL && current - distance in indices) yield(current - distance)

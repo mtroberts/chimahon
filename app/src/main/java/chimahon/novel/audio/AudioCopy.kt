@@ -9,7 +9,9 @@ import chimahon.novel.source.isAudioOrSubtitleFile
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import java.io.DataOutputStream
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -50,6 +52,7 @@ private data class CopyTarget(
 internal class AudioCopy {
     val created = mutableListOf<UniFile>()
     private val backups = mutableListOf<Pair<UniFile, String>>()
+    private val creations = mutableListOf<UniFile>()
     private val id = UUID.randomUUID()
     private var folder: UniFile? = null
     private var marker: UniFile? = null
@@ -57,10 +60,28 @@ internal class AudioCopy {
         private set
 
     fun commit() {
-        if (backups.isNotEmpty()) {
+        if (backups.isNotEmpty() || creations.isNotEmpty()) {
             marker = checkNotNull(folder?.createFile(".chimahon-audio-$id.commit"))
         }
         committed = true
+    }
+
+    fun recordCreation(directory: UniFile, name: String, stagingName: String, digest: String) {
+        folder = directory
+        val entry = UUID.randomUUID()
+        val record = checkNotNull(directory.createFile(".chimahon-audio-$entry.part"))
+        try {
+            DataOutputStream(record.openOutputStream()).use {
+                it.writeUTF(name)
+                it.writeUTF(stagingName)
+                it.writeUTF(digest)
+            }
+            check(record.renameTo(".chimahon-audio-$id.$entry.new")) { "Could not record import of $name" }
+            creations += record
+        } catch (e: Exception) {
+            record.delete()
+            throw e
+        }
     }
 
     fun backUp(directory: UniFile, file: UniFile, name: String) {
@@ -70,11 +91,11 @@ internal class AudioCopy {
     }
 
     fun finish() {
-        if (!committed) created.forEach { runCatching { it.delete() } }
+        val removed = committed || created.map { runCatching { it.delete() }.getOrDefault(false) }.all { it }
         val cleaned = backups.map { (file, name) ->
             runCatching { if (committed) file.delete() else file.renameTo(name) }.getOrDefault(false)
         }
-        if (cleaned.all { it }) marker?.delete()
+        if (removed && cleaned.all { it } && creations.map { it.delete() }.all { it }) marker?.delete()
     }
 }
 
@@ -85,7 +106,6 @@ internal suspend fun UniFile.copySelection(
     decisions: Map<AudioConflict, Boolean>?,
 ): AudioState {
     val files = listFiles().orEmpty()
-    val pendingRenames = mutableListOf<suspend () -> Unit>()
     fun target(source: String, displayName: String?, subtitle: Boolean): CopyTarget {
         val uri = Uri.parse(source)
         val original = displayName ?: if (subtitle) "Audio.srt" else "Audio.audio"
@@ -111,19 +131,20 @@ internal suspend fun UniFile.copySelection(
     val conflicts = listOfNotNull(audioTarget.conflict(), srtTarget.conflict())
     if (conflicts.any { decisions?.containsKey(it) != true }) throw ConfirmAudioOverwrite(conflicts)
 
-    suspend fun copy(target: CopyTarget): UniFile {
+    suspend fun stage(target: CopyTarget): suspend () -> UniFile {
         val (uri, base, extension, subtitle, sameFile, existing) = target
-        if (sameFile != null) return sameFile
+        if (sameFile != null) return { sameFile }
         val conflict = conflicts.firstOrNull { it.subtitle == subtitle }
         val job = currentCoroutineContext()
         if (existing != null) {
             val same = context.contentResolver.openInputStream(uri)?.use { source ->
                 existing.openInputStream().use { local -> sameContent(source, local) { job.ensureActive() } }
             }
-            if (same == true) return existing
+            if (same == true) return { existing }
         }
         val output = createFile(".chimahon-audio-${java.util.UUID.randomUUID()}.part") ?: error("Could not stage $base.$extension")
         transaction.created += output
+        val digest = MessageDigest.getInstance("SHA-256")
         context.contentResolver.openInputStream(uri)?.use { input ->
             output.openOutputStream().use { stream ->
                 val buffer = ByteArray(64 * 1024)
@@ -136,39 +157,43 @@ internal suspend fun UniFile.copySelection(
                         size += count
                         require(size <= SrtParser.MAX_BYTES) { "Subtitle file exceeds 4 MiB" }
                     }
+                    digest.update(buffer, 0, count)
                     stream.write(buffer, 0, count)
                 }
             }
         } ?: error("Could not read $base.$extension")
         // Both streams must finish before either new file becomes visible to discovery.
-        pendingRenames += rename@{
+        return publish@{
             if (conflict != null && decisions?.get(conflict) == true) {
                 val current = findFile(conflict.name)
                 check(current != null && current.uri == conflict.uri && current.contentDigest() == conflict.digest) { "${conflict.name} changed. Please select the files again." }
                 transaction.backUp(this, current, conflict.name)
                 check(output.renameTo(conflict.name)) { "Could not replace ${conflict.name}" }
-                return@rename
+                return@publish output
             }
             var counter = 0
-            while (true) {
-                val name = if (counter == 0) "$base.$extension" else "$base ($counter).$extension"
+            var name = "$base.$extension"
+            while (findFile(name) != null) {
                 counter++
-                if (findFile(name) != null) continue
-                val reservation = if (this.uri.scheme == "file") File(checkNotNull(this.uri.path), name) else null
-                if (reservation != null && !reservation.createNewFile()) continue
-                try {
-                    check(output.renameTo(name)) { "Could not save $name" }
-                } catch (e: Exception) {
-                    reservation?.delete()
-                    throw e
-                }
-                break
+                name = "$base ($counter).$extension"
+            }
+            transaction.recordCreation(this, name, checkNotNull(output.name), digest.digest().joinToString("") { "%02x".format(it) })
+            if (this.uri.scheme == "file") {
+                val targetFile = File(checkNotNull(this.uri.path), name)
+                Files.move(File(checkNotNull(output.uri.path)).toPath(), targetFile.toPath())
+                val published = checkNotNull(UniFile.fromFile(targetFile))
+                transaction.created.remove(output)
+                transaction.created += published
+                published
+            } else {
+                check(findFile(name) == null && output.renameTo(name)) { "Could not save $name" }
+                output
             }
         }
-        return output
     }
-    val srt = copy(srtTarget)
-    val audio = copy(audioTarget)
-    pendingRenames.forEach { it() }
+    val publishSrt = stage(srtTarget)
+    val publishAudio = stage(audioTarget)
+    val srt = publishSrt()
+    val audio = publishAudio()
     return state.copy(audioUri = audio.uri.toString(), audioName = audio.name, srtUri = srt.uri.toString(), srtName = srt.name)
 }

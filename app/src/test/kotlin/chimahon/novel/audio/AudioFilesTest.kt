@@ -1,19 +1,60 @@
 package chimahon.novel.audio
 
+import android.content.ContentResolver
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.net.Uri
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import tachiyomi.domain.library.service.AutomaticListening
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class AudioFilesTest {
+    @Test
+    fun `leaving a reader during a slow provider open closes the late descriptor`(): Unit = runBlocking {
+        val context = mockk<Context>()
+        val resolver = mockk<ContentResolver>()
+        val uri = mockk<Uri>()
+        val descriptor = mockk<AssetFileDescriptor>()
+        val opening = CompletableDeferred<Unit>()
+        val closed = CompletableDeferred<Unit>()
+        val unblock = CountDownLatch(1)
+        every { context.contentResolver } returns resolver
+        every { resolver.openAssetFileDescriptor(uri, "r", any()) } answers {
+            opening.complete(Unit)
+            check(unblock.await(5, TimeUnit.SECONDS))
+            descriptor
+        }
+        every { descriptor.close() } answers {
+            closed.complete(Unit)
+            Unit
+        }
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            context.openRecording(uri).use { error("Cancelled reader received a recording") }
+        }
+        try {
+            withTimeout(3000) {
+                opening.await()
+                job.cancelAndJoin()
+            }
+        } finally {
+            unblock.countDown()
+        }
+        withTimeout(3000) { closed.await() }
+    }
+
     @Test
     fun `options saved before first playback survive a new default and a discovered selection`(@TempDir dir: File): Unit = runBlocking {
         val context = mockk<Context>()
