@@ -59,7 +59,6 @@ fun ReaderWebView(
 ) {
     val currentLookup = rememberUpdatedState(onTextSelected)
     val currentTopTap = rememberUpdatedState(onTapTop)
-    val currentBottomTap = rememberUpdatedState(onTapBottom)
     val pendingCommands = remember(bridge) { bridge.pendingCommands }
 
     LaunchedEffect(bridge.chapterUrl) {
@@ -110,7 +109,7 @@ fun ReaderWebView(
                 onLoadFailed = onLoadFailed,
                 onTap = onTap,
                 onTapTop = { currentTopTap.value() },
-                onTapBottom = { currentBottomTap.value() },
+                onTapBottom = { if (!isPopupActive) onTapBottom() },
                 swipeThreshold = swipeThreshold,
                 tapZonePx = tapZonePx,
                 isPopupActive = isPopupActive,
