@@ -584,12 +584,7 @@ class AudioController(
 
     // ---------------------------------------------------------------- line selection
 
-    /** Scrolling settled on line [index]. Plays it if the mode says so and it is a new line. */
-    fun onSettled(index: Int) {
-        if (index != activeIndex) jumpTo(index)
-    }
-
-    fun jumpTo(index: Int) {
+    private fun jumpTo(index: Int) {
         if (index !in lines.indices) return
         pause()
         activeIndex = index
@@ -614,12 +609,6 @@ class AudioController(
     }
 
     // ---------------------------------------------------------------- settings
-
-    fun setLineByLine(enabled: Boolean) {
-        following = playbackActive
-        state = state.copy(lineByLine = enabled)
-        persist()
-    }
 
     fun setMode(next: PlayMode) {
         if (next == mode) return

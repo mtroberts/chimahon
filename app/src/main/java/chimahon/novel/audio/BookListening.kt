@@ -1,7 +1,6 @@
 package chimahon.novel.audio
 
 import android.content.Context
-import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.material.icons.Icons
@@ -26,7 +25,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import chimahon.novel.ui.reader.ReaderLookup
-import chimahon.novel.ui.reader.ReaderSettings
 import chimahon.novel.ui.reader.ReaderViewModel
 import chimahon.novel.ui.reader.WebViewCommand
 import tachiyomi.domain.library.service.NovelLibraryPreferences
@@ -49,7 +47,6 @@ internal class BookListening private constructor(
     private var entry by mutableStateOf(saved.get<Entry>("entry"))
     val active get() = entry == Entry.ON || entry == Entry.AUTOMATIC
 
-    val showingDial get() = active && audio.ready && audio.state.lineByLine
     val choosingFiles get() = audio.draft != null
 
     private fun updateEntry(next: Entry) {
@@ -57,26 +54,8 @@ internal class BookListening private constructor(
         saved["entry"] = next
     }
 
-    fun stepDial(forward: Boolean): Boolean {
-        if (!showingDial) return false
-        audio.step(if (forward) 1 else -1)
-        return true
-    }
-
-    // The underlying WebView can consume navigation before Activity.onKeyUp is reached.
-    fun handleDialKey(event: KeyEvent): Boolean {
-        if (!showingDial) return false
-        val forward = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_P -> false
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_N -> true
-            else -> return false
-        }
-        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) stepDial(forward)
-        return true
-    }
-
     fun withAudio(lookup: ReaderLookup): ReaderLookup {
-        if (!active || !audio.ready || audio.state.lineByLine) return lookup
+        if (!active || !audio.ready) return lookup
         val cue = audio.selectSentence(lookup.sentence, lookup.sentenceOffset) ?: return lookup
         return lookup.copy(audio = audio.sentenceAudioProvider(cue))
     }
@@ -101,7 +80,7 @@ internal class BookListening private constructor(
 
     @Composable
     fun Settings(close: () -> Unit) {
-        AudioSettings(audio, active, audio::setLineByLine) {
+        AudioSettings(audio, active) {
             updateEntry(if (active) Entry.ON else Entry.OFF)
             close()
             audio.changeFiles()
@@ -112,14 +91,14 @@ internal class BookListening private constructor(
     fun Transport(reader: ReaderViewModel) {
         val context = LocalContext.current
         AudioPlaybackPill(audio) {
-            if (audio.isPlaying || showingDial) {
+            if (audio.isPlaying) {
                 audio.togglePlay()
             } else {
                 val lines = audio.readingLines
                 val chapter = reader.index
                 val previous = audio.activeIndex
                 reader.bridge.send(WebViewCommand.FindVisibleAudioLine(lines.map { it.text }, previous) { index ->
-                    if (!active || showingDial || !audio.ready || audio.isPlaying || choosingFiles ||
+                    if (!active || !audio.ready || audio.isPlaying || choosingFiles ||
                         reader.index != chapter || audio.readingLines !== lines || audio.activeIndex != previous
                     ) return@FindVisibleAudioLine
                     if (index == null) {
@@ -133,15 +112,7 @@ internal class BookListening private constructor(
     }
 
     @Composable
-    fun Content(
-        reader: ReaderViewModel,
-        settings: ReaderSettings,
-        showHud: Boolean,
-        isPopupActive: Boolean,
-        onLookup: (ReaderLookup) -> Unit,
-        onDismissPopup: () -> Unit,
-        onToggleHud: () -> Unit,
-    ) {
+    fun Content(reader: ReaderViewModel, showHud: Boolean) {
         LaunchedEffect(this) {
             if (entry == null) {
                 val start = audio.shouldStartListening(Injekt.get<NovelLibraryPreferences>().automaticListening().get())
@@ -161,16 +132,14 @@ internal class BookListening private constructor(
                     updateEntry(Entry.OFF)
                 }
             }
-            val matcher = remember(reader, showingDial) { ReaderAudioText(reader).apply { lastRevealRequest = audio.revealRequest } }
+            val matcher = remember(reader) { ReaderAudioText(reader).apply { lastRevealRequest = audio.revealRequest } }
             val source = audio.lines
             LaunchedEffect(matcher, source) {
                 if (source.isNotEmpty() && audio.readingLines === source) {
                     audio.applyBookText(source, matcher.bookCueText(source))
                 }
             }
-            if (showingDial) {
-                AudioDial(audio, settings, isPopupActive, onLookup, onDismissPopup, onToggleHud)
-            } else if (audio.following && audio.ready) {
+            if (audio.following && audio.ready) {
                 val lines = audio.readingLines
                 val index = audio.activeIndex
                 DisposableEffect(reader) {

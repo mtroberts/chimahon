@@ -71,7 +71,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import eu.kanade.presentation.components.glyphAt
 import eu.kanade.tachiyomi.ui.player.PlayerViewModel.SubtitleCue
 import eu.kanade.tachiyomi.ui.player.controls.SubtitleLookupRequest
 import eu.kanade.tachiyomi.ui.player.controls.panelCardsColors
@@ -583,20 +582,18 @@ private fun buildCueWordLookupRequest(
 ): SubtitleLookupRequest? {
     val layout = textLayoutResult ?: return null
     if (cue.text.isEmpty()) return null
-    val hit = layout.glyphAt(localOffset, textOrigin) { rawOffset ->
-        when {
-            isLookupStartChar(cue.text[rawOffset]) -> rawOffset
-            rawOffset > 0 && isLookupStartChar(cue.text[rawOffset - 1]) -> rawOffset - 1
-            else -> null
-        }
-    } ?: return null
-    val startOffset = hit.offset
+    val rawOffset = layout.getOffsetForPosition(localOffset).coerceIn(0, cue.text.lastIndex)
+    val startOffset = when {
+        isLookupStartChar(cue.text[rawOffset]) -> rawOffset
+        rawOffset > 0 && isLookupStartChar(cue.text[rawOffset - 1]) -> rawOffset - 1
+        else -> return null
+    }
     val lookup = extractOcrLookupString(cue.text, startOffset).take(80).trim()
     if (lookup.isBlank()) return null
 
-    val box = hit.bounds
-    val anchorLeft = box.left
-    val anchorTop = box.top
+    val box = layout.getBoundingBox(startOffset)
+    val anchorLeft = textOrigin.x + box.left
+    val anchorTop = textOrigin.y + box.top
     val anchorWidth = box.width.coerceAtLeast(1f)
     val anchorHeight = box.height.coerceAtLeast(1f)
 

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.graphics.ColorUtils
@@ -62,16 +63,9 @@ open class NovelReaderActivity : ComponentActivity() {
     protected var bookMetadata: BookMetadata? = null
     protected var showHud by androidx.compose.runtime.mutableStateOf(false)
 
-    private var listening by androidx.compose.runtime.mutableStateOf<BookListening?>(null)
-
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (!isPopupActive && listening?.handleDialKey(event) == true) return true
-        return super.dispatchKeyEvent(event)
-    }
-
     protected open fun handleVolumeKey(forward: Boolean): Boolean {
         val vm = readerViewModel ?: return false
-        if (listening?.stepDial(forward) != true) vm.bridge.paginate(forward)
+        vm.bridge.paginate(forward)
         return true
     }
 
@@ -233,11 +227,12 @@ open class NovelReaderActivity : ComponentActivity() {
                     onDismissPopupRequested = { onDismissPopupRequested() },
                     isPopupActive = isPopupActive,
                     onViewModelReady = { viewModel ->
-                        listening = viewModel?.let { BookListening.forBook(this@NovelReaderActivity, root.name, it.isLocalBook) }
                         readerViewModel = viewModel
                         viewModel?.let { onReaderViewModelReady(it) }
                     },
-                    listening = listening,
+                    listening = remember(readerViewModel) {
+                        readerViewModel?.let { BookListening.forBook(this@NovelReaderActivity, root.name, it.isLocalBook) }
+                    },
                     additionalSettings = { AdditionalAppearanceSettings() },
                     settingsNamespace = getSettingsNamespace(),
                     recognizeImage = { bitmap, language -> recognizeImage(bitmap, language) },

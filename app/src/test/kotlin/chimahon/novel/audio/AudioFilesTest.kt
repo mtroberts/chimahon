@@ -22,12 +22,12 @@ class AudioFilesTest {
         val key = "unplayed"
         val initial = AudioStore.load(context, key) { AudioState(speed = 1.2f) }
         val discovered = initial.copy(audioUri = "audio", audioName = "recording", srtUri = "srt", srtName = "subtitles")
-        val edited = initial.copy(speed = 1.4f, mode = PlayMode.MANUAL.name, lineByLine = true)
+        val edited = initial.copy(speed = 1.4f, mode = PlayMode.MANUAL.name)
         AudioStore.save(context, AudioStore.open(key), edited)
 
         val restored = AudioStore.load(context, key) { AudioState(speed = 1.6f) }
         restored shouldBe edited
-        restored.withFilesFrom(discovered) shouldBe discovered.copy(speed = 1.4f, mode = PlayMode.MANUAL.name, lineByLine = true)
+        restored.withFilesFrom(discovered) shouldBe discovered.copy(speed = 1.4f, mode = PlayMode.MANUAL.name)
     }
 
     @Test
@@ -56,7 +56,7 @@ class AudioFilesTest {
         val context = mockk<Context>(relaxed = true)
         every { context.applicationContext } returns context
         every { context.filesDir } returns dir
-        val saved = AudioState(audioUri = "content://audio", srtUri = "content://original", lineIndex = 12, lineByLine = true)
+        val saved = AudioState(audioUri = "content://audio", srtUri = "content://original", lineIndex = 12)
         AudioStore.save(context, AudioStore.open("book"), saved)
 
         val controller = AudioController(context, "book", isLocalBook = true, scope = this)

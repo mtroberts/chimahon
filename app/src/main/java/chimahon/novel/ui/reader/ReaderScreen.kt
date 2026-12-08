@@ -380,9 +380,7 @@ internal fun ReaderScreen(
                         onImageTapped = { uri -> tappedImageUri = uri },
                     )
 
-                    listening?.Content(viewModel, currentSettings, showHud, isPopupActive, onLookupRequested, onDismissPopupRequested) {
-                        onShowHudChanged(!showHud)
-                    }
+                    listening?.Content(viewModel, showHud)
 
                     if (viewModel.einkRefreshOnPageTurn || viewModel.einkRefreshOnScroll) {
                         EinkRefreshOverlay(
