@@ -61,21 +61,27 @@ object LocalNovelFiles {
         if (stableId.isBlank()) return null
         val bookUni = publicRootUni(context)?.findFile(stableId)
             ?.takeIf { it.isDirectory } ?: return null
-        return sourceEpub(bookUni.listFiles().orEmpty().asList())
+        return sourceEpub(bookUni.listFiles().orEmpty().asList(), stableId)
     }
 
     internal fun importMarker(name: String) = ".chimahon-import-${UUID.nameUUIDFromBytes(name.encodeToByteArray())}.part"
 
-    internal fun sourceEpub(files: List<UniFile>): UniFile? {
+    internal val opdsFolder = Regex("opds_[0-9a-f]{32}")
+
+    internal fun sourceEpub(files: List<UniFile>, folder: String? = null): UniFile? {
         val markers = files.filter { it.name?.startsWith(".chimahon-import-") == true }.associateBy { it.name }
-        return files.asSequence()
+        // Older builds could leave an incomplete EPUB beside its import marker.
+        val candidates = files.asSequence()
             .filter { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true }
             .filter { file ->
                 if (markers.isEmpty()) return@filter true
                 val marker = markers[importMarker(file.name.orEmpty())]
                 marker == null || marker.openInputStream().use { it.read() == 1 }
             }
-            .maxByOrNull { it.length() }
+        if (folder != null && opdsFolder.matches(folder)) {
+            candidates.firstOrNull { it.name == "$folder.epub" }?.let { return it }
+        }
+        return candidates.maxByOrNull { it.length() }
     }
 
     /** A public book folder exists (any scheme) — light check, never extracts. */
@@ -93,14 +99,13 @@ object LocalNovelFiles {
     /**
      * Removes extracted content while preserving top-level EPUB and audio files. Best-effort per entry; true when anything was removed.
      */
-    internal fun pruneExtractedFiles(dir: UniFile, retainedEpub: String? = null, context: Context? = null): Boolean {
+    internal fun pruneExtractedFiles(dir: UniFile, context: Context? = null): Boolean {
         var pruned = false
         for ((name, file) in dir.recoverOverwrites(context)) {
-            val keepEpub = if (retainedEpub == null) name.endsWith(".epub", true) else name == retainedEpub
+            val keepEpub = name.endsWith(".epub", true)
             if (keepEpub || isAudioOrSubtitleFile(name) || name.startsWith(".chimahon-import-")) continue
             if (runCatching { file.delete() }.getOrDefault(false)) {
                 pruned = true
-                if (name.endsWith(".epub", true)) dir.findFile(importMarker(name))?.delete()
             }
         }
         return pruned
@@ -116,14 +121,8 @@ object LocalNovelFiles {
     fun ensureReadableDir(context: Context, stableId: String): File? {
         if (stableId.isBlank()) return null
         val direct = BookStorage.getBookDirectory(context, stableId)
-        val readable = direct.takeIf(BookStorage::hasImportedBookContent)
-        if (BookStorage.isSourceBook(stableId)) return readable
-        // Earlier consolidation could leave the entire legacy extraction to protect a recording.
-        // When the public edition exists, use it even on installations that already migrated.
-        val legacyWithMedia = readable != null && direct.parentFile == BookStorage.getBooksDirectory(context) &&
-            direct.listFiles()?.any { it.isFile && isAudioOrSubtitleFile(it.name) } == true
-        if (readable != null && direct != extractedCacheDir(context, stableId) && !legacyWithMedia) return readable
-        return ensureExtracted(context, stableId) ?: readable
+        if (BookStorage.hasImportedBookContent(direct)) return direct
+        return ensureExtracted(context, stableId)
     }
 
     /**

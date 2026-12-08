@@ -65,7 +65,7 @@ internal class AudioCopy {
 
     fun backUp(directory: UniFile, file: UniFile, name: String) {
         folder = directory
-        check(file.renameTo(".$name.$id.backup")) { "Could not preserve $name" }
+        check(file.renameTo(".chimahon-audio-$id.$name.backup")) { "Could not preserve $name" }
         backups += file to name
     }
 

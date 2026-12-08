@@ -2,6 +2,7 @@ package chimahon.novel.audio
 
 import chimahon.novel.data.BookImporter
 import chimahon.novel.source.LocalNovelFiles
+import chimahon.novel.source.recoverOverwrites
 import com.hippo.unifile.UniFile
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -12,6 +13,30 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class AudioFolderTest {
+    @Test
+    fun `catalog edition takes precedence over a larger companion EPUB`(@TempDir dir: File) {
+        val id = "opds_" + "1234abcd".repeat(4)
+        val edition = File(dir, "$id.epub").apply { writeText("old edition") }
+        val companion = File(dir, "companion.epub").apply { writeText("larger companion") }
+        val incoming = File(dir, "download.tmp").apply { writeText("new") }
+        val folder = checkNotNull(UniFile.fromFile(dir))
+        BookImporter.replaceCatalogEpub(folder, id, incoming)
+        edition.readText() shouldBe "new"
+        companion.readText() shouldBe "larger companion"
+        val files = checkNotNull(folder.listFiles()).asList()
+        LocalNovelFiles.sourceEpub(files, id)?.name shouldBe "$id.epub"
+        LocalNovelFiles.sourceEpub(files, "local")?.name shouldBe "companion.epub"
+    }
+
+    @Test
+    fun `a foreign backup cannot replace a recording`(@TempDir dir: File) {
+        val recording = File(dir, "voice.mp3").apply { writeText("recording") }
+        val backup = File(dir, ".voice.mp3.${java.util.UUID.randomUUID()}.backup").apply { writeText("other") }
+        checkNotNull(UniFile.fromFile(dir)).recoverOverwrites()
+        recording.readText() shouldBe "recording"
+        backup.readText() shouldBe "other"
+    }
+
     @Test
     fun `an incomplete public EPUB cannot shadow the previous edition`(@TempDir dir: File) {
         val folder = checkNotNull(UniFile.fromFile(dir))
@@ -29,7 +54,7 @@ class AudioFolderTest {
         val id = java.util.UUID.randomUUID()
         File(dir, "Novel.epub").writeText("book")
         File(dir, "voice.mp3").writeText("unvalidated")
-        File(dir, ".voice.mp3.$id.backup").writeText("original")
+        File(dir, ".chimahon-audio-$id.voice.mp3.backup").writeText("original")
         File(dir, "page.xhtml").writeText("extracted")
         LocalNovelFiles.pruneExtractedFiles(checkNotNull(UniFile.fromFile(dir))) shouldBe true
         dir.list()?.toSet() shouldBe setOf("Novel.epub", "voice.mp3")
@@ -41,7 +66,7 @@ class AudioFolderTest {
         val id = java.util.UUID.randomUUID()
         val dir = File(root, "Novel").apply { mkdir() }
         File(dir, "voice.mp3").writeText("replacement")
-        File(dir, ".voice.mp3.$id.backup").writeText("old")
+        File(dir, ".chimahon-audio-$id.voice.mp3.backup").writeText("old")
         File(dir, ".chimahon-audio-$id.commit").createNewFile()
         val extracted = File(root, "incoming").apply { mkdir() }
         File(extracted, "page.xhtml").writeText("<p>new book</p>")

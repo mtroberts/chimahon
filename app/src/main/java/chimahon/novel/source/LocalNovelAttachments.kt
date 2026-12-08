@@ -18,7 +18,7 @@ private val abandonedCopyName = Regex("""\.chimahon-audio-[0-9a-f]{8}(?:-[0-9a-f
 private const val STAGING_RETENTION_MS = 24 * 60 * 60 * 1000L
 
 private const val TRANSACTION_ID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
-private val backupName = Regex("""\.(.+)\.($TRANSACTION_ID)\.backup""")
+private val backupName = Regex("""\.chimahon-audio-($TRANSACTION_ID)\.(.+)\.backup""")
 private val commitName = Regex("""\.chimahon-audio-($TRANSACTION_ID)\.commit""")
 
 // UniFile tolerates provider query errors by returning partial lists. An overwrite decision
@@ -40,7 +40,7 @@ internal fun UniFile.recoverOverwrites(context: Context? = null): List<Pair<Stri
     val files = checkNotNull(listFiles()) { "Could not inspect novel files for interrupted overwrites" }
     val named = files.map { checkNotNull(it.name) { "Missing novel file name" } to it }
     val backups = named.mapNotNull { (name, file) ->
-        backupName.matchEntire(name)?.destructured?.let { (target, id) ->
+        backupName.matchEntire(name)?.destructured?.let { (id, target) ->
             if (isAudioOrSubtitleFile(target)) Triple(target, id, file) else null
         }
     }

@@ -10,17 +10,16 @@ import chimahon.novel.source.recoverOverwrites
 import com.hippo.unifile.UniFile
 import java.io.File
 
-internal fun audioFolder(context: Context, key: String, linked: AudioState? = null): UniFile? {
+internal fun audioFolder(context: Context, key: String): UniFile? {
     if (key.isBlank() || key in setOf(".", "..") || File(key).name != key) return null
     val publicRoot = if (BookStorage.isSourceBook(key)) null else LocalNovelFiles.publicRootUni(context)
-    val folder = publicRoot?.findFile(key)?.takeIf { it.isDirectory }
+    return publicRoot?.findFile(key)?.takeIf { it.isDirectory }
         ?: File(BookStorage.getBooksDirectory(context), key).takeIf { it.isDirectory }?.let(UniFile::fromFile)
-    if (folder == null) return null
-    val links = listOfNotNull(linked?.audioUri, linked?.srtUri)
-    if (links.isEmpty() || links.any { folder.mayContain(context, Uri.parse(it)) }) {
-        folder.recoverOverwrites(context)
-    }
-    return folder
+}
+
+internal fun UniFile.recoverLinkedAudio(context: Context, selection: AudioState?) {
+    val links = listOfNotNull(selection?.audioUri, selection?.srtUri)
+    if (links.isEmpty() || links.any { mayContain(context, Uri.parse(it)) }) recoverOverwrites(context)
 }
 
 // A provider may use opaque document IDs. If it cannot establish ancestry, recover first.
@@ -78,7 +77,7 @@ internal fun UniFile.discover(
     }
     val lastAudio = previous(state.audioUri, state.audioName, survivingAudio)
     val lastSrt = previous(state.srtUri, state.srtName, survivingSrt)
-    val epub = LocalNovelFiles.sourceEpub(files)?.name
+    val epub = LocalNovelFiles.sourceEpub(files, name)?.name
     val (audio, srt) = matchAudioFiles(uris.keys, lastAudio, lastSrt, epub, name) ?: return null
     return state.copy(audioUri = uris.getValue(audio), audioName = audio, srtUri = uris.getValue(srt), srtName = srt)
 }

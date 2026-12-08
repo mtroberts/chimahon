@@ -276,7 +276,8 @@ class AudioController(
             try {
                 val candidate = withContext(Dispatchers.IO) {
                     val copy = manual && isLocalBook && Injekt.get<NovelLibraryPreferences>().copyAudioFiles().get()
-                    val folder = audioFolder(context, bookKey, selection.takeUnless { copy })
+                    val folder = audioFolder(context, bookKey)
+                    folder?.recoverLinkedAudio(context, selection.takeUnless { copy })
                     when {
                         selection == null -> {
                             val rejected = recovery?.rejected.orEmpty()

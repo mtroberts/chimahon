@@ -108,7 +108,7 @@ class ConsolidateNovelHomes(
             val targetUni = publicDir
                 ?: publicUni.createDirectory(slot)
                 ?: return logSkip(slot, "cannot create public slot")
-            BookImporter.replacePublicEpub(app, targetUni, slot, bundledEpub)
+            BookImporter.writePublicEpub(targetUni, "$slot.epub", bundledEpub)
             repointRow(novel, folder, slot)
             deletePrivateTree(folder)
             refreshCover(novel, slot)
