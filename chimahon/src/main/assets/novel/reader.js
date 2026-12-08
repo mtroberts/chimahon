@@ -132,6 +132,7 @@ window.hoshiReader = {
     },
 
     followCue: function(text, index, before = '', after = '', navigation = 'HIGHLIGHT') {
+        this.audioRange = null;
         this.setTextHighlight('audio');
         if (!text) {
             this.audioCursor = null;
@@ -182,7 +183,8 @@ window.hoshiReader = {
         const last = chapter.offsets[start + needle.length - 1];
         range.setStart(first[0], first[1]);
         range.setEnd(last[0], last[1] + 1);
-        this.setTextHighlight('audio', range);
+        this.audioRange = range;
+        this.paintAudioHighlight();
         if (navigation !== 'REVEAL' && (!advancing || start <= previous.start || this.audioRangeVisible(range))) return false;
         const rect = this.getRect(range);
         if (this.continuousMode) {
@@ -1113,6 +1115,30 @@ window.hoshiReader = {
         else highlights.delete(name);
     },
 
+    paintAudioHighlight: function() {
+        const cue = this.audioRange;
+        if (!cue) return;
+        const word = this.lookupRange;
+        if (!word || cue.comparePoint(word.startContainer, word.startOffset) > 0 ||
+            cue.comparePoint(word.endContainer, word.endOffset) < 0) {
+            this.setTextHighlight('audio', cue);
+            return;
+        }
+        // Let the native lookup overlay paint the word once, even as the cue moves.
+        const parts = [];
+        if (word.comparePoint(cue.startContainer, cue.startOffset) < 0) {
+            const before = cue.cloneRange();
+            before.setEnd(word.startContainer, word.startOffset);
+            parts.push(before);
+        }
+        if (word.comparePoint(cue.endContainer, cue.endOffset) > 0) {
+            const after = cue.cloneRange();
+            after.setStart(word.endContainer, word.endOffset);
+            parts.push(after);
+        }
+        this.setTextHighlight('audio', ...parts);
+    },
+
     highlightSelection: function(charCount) {
         if (!this.selectionRanges || !this.selectionRanges.length || !CSS.highlights) return;
         var highlights = [];
@@ -1178,6 +1204,12 @@ window.hoshiReader = {
             ranges.push(range);
         }
 
+        if (ranges.length) {
+            this.lookupRange = ranges[0].cloneRange();
+            const last = ranges[ranges.length - 1];
+            this.lookupRange.setEnd(last.endContainer, last.endOffset);
+            this.paintAudioHighlight();
+        }
         var rects = [];
         for (var ri = 0; ri < ranges.length; ri++) {
             var clientRects = ranges[ri].getClientRects();
@@ -1191,6 +1223,8 @@ window.hoshiReader = {
     },
 
     clearSelection: function() {
+        this.lookupRange = null;
+        this.paintAudioHighlight();
         this.setTextHighlight('hoshi-selection');
         this.selectionRanges = null;
         this.selectionStartNode = null;
