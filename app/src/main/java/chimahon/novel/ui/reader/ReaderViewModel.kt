@@ -96,6 +96,7 @@ data class ReaderSettings(
     val avoidPageBreak: Boolean = true,
     val hideFurigana: Boolean = false,
     val layoutAdvanced: Boolean = false,
+    val eInkMode: Boolean = false,
     val tapZonePercent: Int = 20,
     val continuousMode: Boolean = false,
 )

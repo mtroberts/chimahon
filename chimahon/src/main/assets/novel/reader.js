@@ -116,8 +116,7 @@ window.hoshiReader = {
     },
 
     followCue: function(text, index, before = '', after = '', navigation = 'HIGHLIGHT') {
-        const highlights = window.CSS?.highlights;
-        highlights?.delete('audio');
+        this.setTextHighlight('audio');
         if (!text) {
             this.audioCursor = null;
             return false;
@@ -167,15 +166,7 @@ window.hoshiReader = {
         const last = chapter.offsets[start + needle.length - 1];
         range.setStart(first[0], first[1]);
         range.setEnd(last[0], last[1] + 1);
-        if (highlights) {
-            if (!document.getElementById('chimahon-audio-style')) {
-                const style = document.createElement('style');
-                style.id = 'chimahon-audio-style';
-                style.textContent = '::highlight(audio) { background: #ffe082; color: #212121; }';
-                document.head.appendChild(style);
-            }
-            highlights.set('audio', new Highlight(range));
-        }
+        this.setTextHighlight('audio', range);
         if (navigation !== 'REVEAL' && (!advancing || start <= previous.start || this.audioRangeVisible(range))) return false;
         const rect = this.getRect(range);
         if (this.continuousMode) {
@@ -1099,6 +1090,13 @@ window.hoshiReader = {
         return false;
     },
 
+    setTextHighlight: function(name, ...ranges) {
+        const highlights = window.CSS?.highlights;
+        if (!highlights) return;
+        if (ranges.length) highlights.set(name, new Highlight(...ranges));
+        else highlights.delete(name);
+    },
+
     highlightSelection: function(charCount) {
         if (!this.selectionRanges || !this.selectionRanges.length || !CSS.highlights) return;
         var highlights = [];
@@ -1117,7 +1115,7 @@ window.hoshiReader = {
             range.setEnd(r.node, end);
             highlights.push(range);
         }
-        CSS.highlights.set('hoshi-selection', new Highlight(...highlights));
+        this.setTextHighlight('hoshi-selection', ...highlights);
     },
 
     /**
@@ -1177,9 +1175,7 @@ window.hoshiReader = {
     },
 
     clearSelection: function() {
-        if (CSS.highlights && CSS.highlights.has('hoshi-selection')) {
-            CSS.highlights.get('hoshi-selection').clear();
-        }
+        this.setTextHighlight('hoshi-selection');
         this.selectionRanges = null;
         this.selectionStartNode = null;
         this.selectionStartOffset = null;

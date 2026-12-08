@@ -35,11 +35,13 @@ import chimahon.novel.sync.ttu.TtuBookRef
 import chimahon.novel.sync.ttu.TtuSyncManager
 import chimahon.ocr.OcrLanguage
 import chimahon.ocr.OcrResult
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -346,13 +348,15 @@ internal fun ReaderScreen(
 
                     val einkRefreshHost = remember { EinkRefreshHost() }
 
+                    val eInkMode by remember { Injekt.get<ReaderPreferences>().eInkMode() }.collectAsState()
+
                     // Single WebView handles all chapters
                     ReaderWebView(
                         modifier = Modifier.fillMaxWidth().then(heightModifier),
                         bridge = viewModel.bridge,
                         continuousMode = viewModel.continuousMode,
                         isImageOnly = viewModel.isCurrentChapterImageOnly,
-                        readerSettings = viewModel.getReaderSettings(context),
+                        readerSettings = currentSettings.copy(eInkMode = eInkMode),
                         focusMode = focusMode,
                         onNextChapter = {
                             viewModel.onChapterEdge(NovelTurnDirection.NEXT)

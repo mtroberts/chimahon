@@ -733,6 +733,12 @@ private class ReaderAndroidWebView(
         appendLine("p, div, span, a, li, td, th, blockquote, h1, h2, h3, h4, h5, h6 { overflow-wrap: anywhere !important; word-wrap: break-word !important; }")
         appendLine("pre, code { white-space: pre-wrap !important; overflow-wrap: anywhere !important; }")
         appendLine("table { table-layout: fixed !important; inline-size: 100% !important; }")
+        val audioStyle = if (readerSettings.eInkMode) {
+            "background-color: ${readerSettings.resolvedTextHex()}; color: ${readerSettings.resolvedBgHex()}; text-decoration: underline;"
+        } else {
+            "background-color: #ffe082; color: #212121;"
+        }
+        appendLine("::highlight(audio) { $audioStyle }")
         appendLine("::highlight(hoshi-selection) { background-color: rgba(130, 150, 200, 0.4); color: inherit; }")
         appendLine("p { margin-block-start: 0 !important; margin-block-end: ${readerSettings.paragraphSpacing}em !important; }")
         appendLine("body * { font-family: inherit !important; }")
@@ -1409,9 +1415,10 @@ private class ReaderAndroidWebView(
 
                 ${fontJS(settings, "b")}
 
-                b.style.setProperty('background-color', '$bg', 'important');
-                b.style.setProperty('color', '$tc', 'important');
-                document.documentElement.style.setProperty('background-color', '$bg', 'important');
+                var baseStyle = document.getElementById('hoshi-style');
+                var css = ${jsString(buildBaseCSS())};
+                if (baseStyle && baseStyle.textContent !== css) baseStyle.textContent = css;
+                ${themeJS(bg, tc)}
 
                 ${furiganaJS(settings)}
 
