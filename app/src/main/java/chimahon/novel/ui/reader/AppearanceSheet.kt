@@ -129,6 +129,7 @@ internal fun ReaderSettingsSheet(title: String, onDismiss: () -> Unit, content: 
 fun AppearanceSheet(
     viewModel: ReaderViewModel,
     additionalSettings: @Composable ColumnScope.() -> Unit = {},
+    leadingSettings: @Composable () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -168,6 +169,7 @@ fun AppearanceSheet(
         title = "Appearance",
         onDismiss = onDismiss,
         content = {
+            leadingSettings()
 
             // Theme
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

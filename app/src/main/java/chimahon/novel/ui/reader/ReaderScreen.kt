@@ -493,10 +493,12 @@ internal fun ReaderScreen(
                 activeSheet?.let { sheet ->
                     ReaderThemedArea(viewModel.getReaderSettings(context)) {
                         when (sheet) {
-                            ActiveSheet.Appearance -> AppearanceSheet(viewModel, additionalSettings = {
-                                listening?.Settings { activeSheet = null }
-                                additionalSettings()
-                            }) { activeSheet = null }
+                            ActiveSheet.Appearance -> AppearanceSheet(
+                                viewModel = viewModel,
+                                additionalSettings = additionalSettings,
+                                leadingSettings = { listening?.Settings { activeSheet = null } },
+                                onDismiss = { activeSheet = null },
+                            )
                             ActiveSheet.Chapters -> ChapterListSheet(viewModel) { activeSheet = null }
                             ActiveSheet.Statistics -> StatisticsSheet(viewModel) { activeSheet = null }
                         }
