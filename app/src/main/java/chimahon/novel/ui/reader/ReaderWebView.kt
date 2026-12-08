@@ -329,7 +329,7 @@ fun ReaderWebView(
                             return@forEach
                         }
                         val chapter = v.currentUrl
-                        val args = "${JSONArray(command.lines)}, ${command.active}"
+                        val args = "${JSONArray(command.lines)}, ${command.active}, ${command.ahead}"
                         v.evaluateJavascript("window.hoshiReader?.visibleAudioCue?.($args)") { result ->
                             if (v.isAttachedToWindow && v.currentUrl == chapter) command.onResult(result?.toIntOrNull())
                         }

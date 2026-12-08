@@ -25,6 +25,17 @@ internal class ReaderAudioText(private val reader: ReaderViewModel) {
         text.result()
     }
 
+    suspend fun nextVoicedChapter(after: Int, lines: List<SrtLine>): Pair<Int, Int>? = withContext(Dispatchers.IO) {
+        val matcher = BookCueText(lines)
+        for (chapter in after + 1 until reader.document.linearSpineItems.size) {
+            currentCoroutineContext().ensureActive()
+            val html = reader.cachedChapterHtml(chapter) ?: continue
+            val cue = matcher.addChapter(html) ?: continue
+            return@withContext chapter to cue
+        }
+        null
+    }
+
     suspend fun followAudioCue(cue: SrtLine, before: String, after: String, navigation: WebViewCommand.CueNavigation) {
         val current = reader.index
         val chapterNeeded = CompletableDeferred<Boolean>()

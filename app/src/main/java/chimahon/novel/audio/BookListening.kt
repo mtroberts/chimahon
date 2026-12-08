@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.SavedStateHandle
@@ -28,6 +29,9 @@ import chimahon.novel.ui.reader.ReaderLookup
 import chimahon.novel.ui.reader.ReaderViewModel
 import chimahon.novel.ui.reader.WebViewCommand
 import tachiyomi.domain.library.service.NovelLibraryPreferences
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
@@ -90,23 +94,59 @@ internal class BookListening private constructor(
     @Composable
     fun Transport(reader: ReaderViewModel) {
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var search by remember(reader) { mutableStateOf<Job?>(null) }
         AudioPlaybackPill(audio) {
+            search?.cancel()
             if (audio.isPlaying) {
                 audio.togglePlay()
             } else {
-                val lines = audio.readingLines
-                val chapter = reader.index
-                val previous = audio.activeIndex
-                reader.bridge.send(WebViewCommand.FindVisibleAudioLine(lines.map { it.text }, previous) { index ->
-                    if (!active || !audio.ready || audio.isPlaying || choosingFiles ||
-                        reader.index != chapter || audio.readingLines !== lines || audio.activeIndex != previous
-                    ) return@FindVisibleAudioLine
-                    if (index == null) {
-                        Toast.makeText(context, "No matching audio on this page", Toast.LENGTH_SHORT).show()
-                    } else {
-                        audio.togglePlay(index)
+                search = scope.launch {
+                    val lines = audio.readingLines
+                    val chapter = reader.index
+                    val previous = audio.activeIndex
+                    fun canStart(at: Int) = active && audio.ready && !audio.isPlaying && !choosingFiles &&
+                        reader.index == at && audio.readingLines === lines && audio.activeIndex == previous
+
+                    val texts = lines.map { it.text }
+                    suspend fun findInChapter(ahead: Boolean): Int? {
+                        val result = CompletableDeferred<Int?>()
+                        reader.bridge.send(WebViewCommand.FindVisibleAudioLine(texts, previous, ahead) { result.complete(it) })
+                        return result.await()
                     }
-                })
+
+                    val visible = findInChapter(false)
+                    if (!canStart(chapter)) return@launch
+                    if (visible != null) {
+                        audio.togglePlay(visible)
+                        return@launch
+                    }
+                    val ahead = findInChapter(true)
+                    if (!canStart(chapter)) return@launch
+                    if (ahead != null) {
+                        audio.revealLine()
+                        audio.togglePlay(ahead)
+                        return@launch
+                    }
+
+                    val next = ReaderAudioText(reader).nextVoicedChapter(chapter, lines)
+                    if (!canStart(chapter)) return@launch
+                    if (next == null) {
+                        Toast.makeText(context, "No more matching audio in this book", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    val (target, index) = next
+                    val url = reader.chapterFileUrl(target) ?: return@launch
+                    val revealed = CompletableDeferred<Boolean>()
+                    val cue = lines[index]
+                    reader.bridge.send(WebViewCommand.FollowCue(
+                        cue.text, index, lines.getOrNull(index - 1)?.text.orEmpty().takeLast(128),
+                        lines.getOrNull(index + 1)?.text.orEmpty().take(128), WebViewCommand.CueNavigation.REVEAL,
+                        targetUrl = url, onChapterNeeded = { revealed.complete(!it) },
+                    ))
+                    reader.jumpToChapter(target)
+                    if (revealed.await() && canStart(target)) audio.togglePlay(index)
+                }
             }
         }
     }

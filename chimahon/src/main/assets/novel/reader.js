@@ -34,7 +34,7 @@ window.hoshiReader = {
             r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight);
     },
 
-    visibleAudioCue: function(lines, active) {
+    visibleAudioCue: function(lines, active, ahead = false) {
         const { text, offsets } = this.audioTextIndex();
         if (!offsets.length) return null;
         const range = document.createRange();
@@ -51,12 +51,28 @@ window.hoshiReader = {
             if (found >= 0) return found;
             return last ? edge(lo, mid, true) : edge(mid + 1, hi, false);
         };
-        const first = edge(0, offsets.length - 1, false);
-        if (first < 0) return null;
-        const end = edge(first, offsets.length - 1, true) + 1;
+        let first = edge(0, offsets.length - 1, false);
+        let end = offsets.length;
+        if (first >= 0) {
+            const visibleEnd = edge(first, end - 1, true) + 1;
+            if (ahead) first = visibleEnd;
+            else end = visibleEnd;
+        } else if (ahead) {
+            // An illustration may fill the viewport. Start at the first character beyond it.
+            const vertical = this.isVertical();
+            first = offsets.findIndex(([node, offset]) => {
+                range.setStart(node, offset);
+                range.setEnd(node, offset + 1);
+                const r = range.getBoundingClientRect();
+                if (!r.width || !r.height) return false;
+                if (this.continuousMode) return vertical ? r.right <= 0 : r.top >= innerHeight;
+                return vertical ? r.top >= innerHeight : r.left >= innerWidth;
+            });
+        }
+        if (first < 0 || first >= end) return null;
         const keys = lines.map(line => line.replace(/[\s\p{P}]/gu, ''));
         const longest = keys.reduce((max, key) => Math.max(max, key.length), 0);
-        const base = Math.max(0, first - longest + 1);
+        const base = ahead ? first : Math.max(0, first - longest + 1);
         const page = text.slice(base, end + longest - 1);
         // At an inline-element edge, inspect the actual gap: normalized offsets
         // alone cannot distinguish "the<em>atre" from "the <em>atre".
@@ -108,7 +124,7 @@ window.hoshiReader = {
             }
         });
         const candidates = Array.from(matches.values()).filter(match => match.index >= 0);
-        candidates.sort((a, b) => Number(b.index === active) - Number(a.index === active) || a.start - b.start);
+        candidates.sort((a, b) => (ahead ? 0 : Number(b.index === active) - Number(a.index === active)) || a.start - b.start);
         const match = candidates[0];
         if (!match) return null;
         this.audioCursor = { index: match.index, start: match.start };

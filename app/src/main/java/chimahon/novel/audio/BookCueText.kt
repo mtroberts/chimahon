@@ -15,7 +15,10 @@ internal class BookCueText(lines: List<SrtLine>) {
     private val matches = mutableMapOf<String, String?>()
     private val between = mutableMapOf<Int, String?>()
 
-    fun addChapter(html: String) {
+    private var firstCue: Int? = null
+
+    fun addChapter(html: String): Int? {
+        firstCue = null
         val body = audioBody(html)
         for (node in body.getAllElements().flatMap { it.textNodes() }) {
             if ('\n' in node.wholeText) node.text(node.wholeText.replace('\n', ' '))
@@ -40,6 +43,7 @@ internal class BookCueText(lines: List<SrtLine>) {
             previous = middle.audioMatchText()
             middle = line
         }
+        return firstCue
     }
 
     private fun matchFragments(line: String): String {
@@ -63,6 +67,7 @@ internal class BookCueText(lines: List<SrtLine>) {
                     var startOffset = offsets[i]
                     var endOffset = offsets[end - 1] + 1
                     if (insideWord(line, startOffset) || insideWord(line, endOffset)) continue
+                    if (firstCue == null) firstCue = indices[cue]?.singleOrNull()
                     if (i == 0) {
                         startOffset = 0
                     } else {
