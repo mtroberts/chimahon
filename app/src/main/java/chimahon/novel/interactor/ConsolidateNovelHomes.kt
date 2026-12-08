@@ -131,7 +131,7 @@ class ConsolidateNovelHomes(
     }
 
     private fun uniDirHasEpub(dir: UniFile): Boolean =
-        LocalNovelFiles.sourceEpub(checkNotNull(dir.listFiles()).asList()) != null
+        LocalNovelFiles.eligibleEpubs(checkNotNull(dir.listFiles()).asList()).any()
 
     private fun findBundledEpub(privateDir: File): File? =
         privateDir.listFiles()
@@ -143,7 +143,8 @@ class ConsolidateNovelHomes(
         val dest = uniDir.createFile(name) ?: return false
         val out = dest.openOutputStream() ?: return false
         src.inputStream().use { input -> out.use { output -> input.copyTo(output) } }
-        dest.length() == src.length() && dest.length() > 0
+        if (dest.length() != src.length() || dest.length() <= 0) return false
+        uniDir.findFile(LocalNovelFiles.importMarker(name))?.delete() != false
     }.getOrDefault(false)
 
     private suspend fun repointRow(novel: Novel, folder: String?, slot: String) {

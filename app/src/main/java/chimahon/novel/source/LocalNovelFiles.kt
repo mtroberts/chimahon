@@ -66,7 +66,9 @@ object LocalNovelFiles {
 
     internal fun importMarker(name: String) = ".chimahon-import-${UUID.nameUUIDFromBytes(name.encodeToByteArray())}.part"
 
-    internal fun sourceEpub(files: List<UniFile>): UniFile? {
+    internal fun sourceEpub(files: List<UniFile>): UniFile? = eligibleEpubs(files).maxByOrNull { it.length() }
+
+    internal fun eligibleEpubs(files: List<UniFile>): Sequence<UniFile> {
         val markers = files.filter { it.name?.startsWith(".chimahon-import-") == true }.associateBy { it.name }
         // Older builds could leave an incomplete EPUB beside its import marker.
         return files.asSequence()
@@ -76,7 +78,6 @@ object LocalNovelFiles {
                 val marker = markers[importMarker(file.name.orEmpty())]
                 marker == null || marker.openInputStream().use { it.read() == 1 }
             }
-            .maxByOrNull { it.length() }
     }
 
     /** A public book folder exists (any scheme) — light check, never extracts. */
@@ -88,7 +89,8 @@ object LocalNovelFiles {
     /** A public book folder holding a top-level `.epub` — light check, never extracts. */
     fun hasPublicBookEpub(context: Context, stableId: String): Boolean {
         if (stableId.isBlank()) return false
-        return runCatching { findSourceEpub(context, stableId) != null }.getOrDefault(false)
+        val book = publicRootUni(context)?.findFile(stableId)?.takeIf { it.isDirectory } ?: return false
+        return runCatching { eligibleEpubs(book.listFiles().orEmpty().asList()).any() }.getOrDefault(false)
     }
 
     /**
@@ -163,7 +165,7 @@ object LocalNovelFiles {
         return runCatching { uniRoot.listFiles() }.getOrNull()
             ?.filter { it.isDirectory }
             ?.filter { dir ->
-                runCatching { sourceEpub(dir.listFiles().orEmpty().asList()) != null }.getOrDefault(false)
+                runCatching { eligibleEpubs(dir.listFiles().orEmpty().asList()).any() }.getOrDefault(false)
             }
             ?.mapNotNull { it.name }
             .orEmpty()

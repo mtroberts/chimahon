@@ -85,7 +85,8 @@ suspend fun cleanBrokenBookFiles(
     }
 
     val fileHasEpub = rootDir.isDirectory && runCatching {
-        rootDir.listFiles()?.any { it.isFile && it.extension.equals("epub", ignoreCase = true) } == true
+        val files = UniFile.fromFile(rootDir)?.listFiles().orEmpty()
+        LocalNovelFiles.eligibleEpubs(files.asList()).any()
     }.getOrDefault(false)
     val uniHasEpub = LocalNovelFiles.hasPublicBookEpub(context, bookId)
     val sourceEpubPresent = fileHasEpub || uniHasEpub
@@ -99,10 +100,6 @@ suspend fun cleanBrokenBookFiles(
     if (!fileHasEpub) {
         runCatching {
             val uniDir = LocalNovelFiles.publicRootUni(context)?.findFile(bookId)
-            val uniHasEpub = uniDir?.takeIf { it.isDirectory }?.let { dir ->
-                runCatching { dir.listFiles() }.getOrNull()
-                    ?.any { it.isFile && it.name?.endsWith(".epub", ignoreCase = true) == true } == true
-            } == true
             if (uniHasEpub && uniDir != null && uniDir.isDirectory) {
                 if (LocalNovelFiles.pruneExtractedFiles(uniDir, context = context)) treePruned = true
             }
