@@ -17,11 +17,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -161,6 +163,7 @@ private fun AudioSpeedChip(
     onLongClick: (() -> Unit)?,
 ) {
     Surface(
+        modifier = Modifier.minimumInteractiveComponentSize(),
         shape = CircleShape,
         color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
@@ -177,7 +180,7 @@ private fun AudioSpeedChip(
                     onLongClick = onLongClick,
                 )
                 .semantics { selected = active }
-                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .defaultMinSize(minWidth = 48.dp, minHeight = ButtonDefaults.MinHeight)
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
