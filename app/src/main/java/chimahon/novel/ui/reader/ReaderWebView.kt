@@ -734,7 +734,7 @@ private class ReaderAndroidWebView(
         appendLine("pre, code { white-space: pre-wrap !important; overflow-wrap: anywhere !important; }")
         appendLine("table { table-layout: fixed !important; inline-size: 100% !important; }")
         val audioStyle = if (readerSettings.eInkMode) {
-            "background-color: ${readerSettings.resolvedTextHex()}; color: ${readerSettings.resolvedBgHex()}; text-decoration: underline;"
+            "background-color: rgba(128, 128, 128, 0.55);"
         } else {
             "background-color: #ffe082; color: #212121;"
         }
