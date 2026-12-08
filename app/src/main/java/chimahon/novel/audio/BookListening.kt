@@ -1,6 +1,7 @@
 package chimahon.novel.audio
 
 import android.content.Context
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Headphones
@@ -54,7 +55,23 @@ internal class BookListening private constructor(
         saved["entry"] = next
     }
 
-    fun turnDialPage(forward: Boolean) = audio.step(if (forward) 1 else -1)
+    fun stepDial(forward: Boolean): Boolean {
+        if (!showingDial) return false
+        audio.step(if (forward) 1 else -1)
+        return true
+    }
+
+    // The underlying WebView can consume navigation before Activity.onKeyUp is reached.
+    fun handleDialKey(event: KeyEvent): Boolean {
+        if (!showingDial) return false
+        val forward = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_P -> false
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_N -> true
+            else -> return false
+        }
+        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) stepDial(forward)
+        return true
+    }
 
     fun withAudio(lookup: ReaderLookup): ReaderLookup {
         if (!active || !audio.ready || audio.state.lineByLine) return lookup

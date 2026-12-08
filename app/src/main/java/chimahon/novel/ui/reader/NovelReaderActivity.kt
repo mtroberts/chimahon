@@ -64,18 +64,16 @@ open class NovelReaderActivity : ComponentActivity() {
 
     private var listening by androidx.compose.runtime.mutableStateOf<BookListening?>(null)
 
-    private fun turnPage(forward: Boolean, chapter: Boolean = false): Boolean {
-        val vm = readerViewModel ?: return false
-        val controls = listening
-        when {
-            controls?.showingDial == true -> controls.turnDialPage(forward)
-            chapter -> vm.onChapterEdge(if (forward) NovelTurnDirection.NEXT else NovelTurnDirection.PREV)
-            else -> vm.bridge.paginate(forward)
-        }
-        return true
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (!isPopupActive && listening?.handleDialKey(event) == true) return true
+        return super.dispatchKeyEvent(event)
     }
 
-    protected open fun handleVolumeKey(forward: Boolean): Boolean = turnPage(forward)
+    protected open fun handleVolumeKey(forward: Boolean): Boolean {
+        val vm = readerViewModel ?: return false
+        if (listening?.stepDial(forward) != true) vm.bridge.paginate(forward)
+        return true
+    }
 
     /** Called once the novel reader view model is available. */
     protected open fun onReaderViewModelReady(viewModel: ReaderViewModel) = Unit
@@ -105,27 +103,35 @@ open class NovelReaderActivity : ComponentActivity() {
                 if (handleVolumeKey(true)) return true
             }
             android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_PAGE_UP -> {
-                turnPage(false)
+                readerViewModel?.bridge?.paginate(false)
                 return true
             }
             android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> {
-                turnPage(true)
+                readerViewModel?.bridge?.paginate(true)
                 return true
             }
             android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
-                turnPage(false, chapter = ctrlPressed)
+                if (ctrlPressed) {
+                    readerViewModel?.onChapterEdge(NovelTurnDirection.PREV)
+                } else {
+                    readerViewModel?.bridge?.paginate(false)
+                }
                 return true
             }
             android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                turnPage(true, chapter = ctrlPressed)
+                if (ctrlPressed) {
+                    readerViewModel?.onChapterEdge(NovelTurnDirection.NEXT)
+                } else {
+                    readerViewModel?.bridge?.paginate(true)
+                }
                 return true
             }
             android.view.KeyEvent.KEYCODE_N -> {
-                turnPage(true, chapter = true)
+                readerViewModel?.onChapterEdge(NovelTurnDirection.NEXT)
                 return true
             }
             android.view.KeyEvent.KEYCODE_P -> {
-                turnPage(false, chapter = true)
+                readerViewModel?.onChapterEdge(NovelTurnDirection.PREV)
                 return true
             }
             android.view.KeyEvent.KEYCODE_MENU -> {
