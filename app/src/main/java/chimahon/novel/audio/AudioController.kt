@@ -8,7 +8,6 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -170,12 +169,12 @@ class AudioController(
         if (!ready && !loading && draft == null) load(state.takeIf { hasFiles })
     }
 
-    fun setAudio(uri: Uri) {
-        draft = (draft ?: state).copy(audioUri = uri.toString(), audioName = displayName(uri))
+    fun setAudio(uri: Uri, name: String?) {
+        draft = (draft ?: state).copy(audioUri = uri.toString(), audioName = name)
     }
 
-    fun setSrt(uri: Uri) {
-        draft = (draft ?: state).copy(srtUri = uri.toString(), srtName = displayName(uri))
+    fun setSrt(uri: Uri, name: String?) {
+        draft = (draft ?: state).copy(srtUri = uri.toString(), srtName = name)
     }
 
     fun removeFile(subtitle: Boolean) {
@@ -247,13 +246,6 @@ class AudioController(
             )
         }
     }
-
-    private fun displayName(uri: Uri): String? = runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
-            }
-    }.getOrNull() ?: uri.lastPathSegment
 
     // ---------------------------------------------------------------- loading
 

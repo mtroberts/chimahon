@@ -405,6 +405,8 @@ class ChimaReaderActivity : NovelReaderActivity() {
                 val offset = word.indexOf(firstMatched).coerceAtLeast(0)
                 bridge.send(
                     chimahon.novel.ui.reader.WebViewCommand.GetSelectionRects(firstMatched.codePointCount(0, firstMatched.length), offset) { json ->
+                        // The WebView can reply after another tap or dismissal. Ignore old coordinates
+                        // so they can't move the next lookup's popup or reopen a dismissed one.
                         if (lookupGeneration == generation) showLookupAtSelection(json)
                     },
                 )

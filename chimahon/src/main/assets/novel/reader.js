@@ -58,6 +58,29 @@ window.hoshiReader = {
         const longest = keys.reduce((max, key) => Math.max(max, key.length), 0);
         const base = Math.max(0, first - longest + 1);
         const page = text.slice(base, end + longest - 1);
+        // At an inline-element edge, inspect the actual gap: normalized offsets
+        // alone cannot distinguish "the<em>atre" from "the <em>atre".
+        const adjacentLetter = (index, direction) => {
+            const [node, offset] = offsets[index];
+            const local = node.data.charAt(offset + direction);
+            if (local) return local;
+            const adjacent = offsets[index + direction];
+            if (!adjacent) return '';
+            const [other, pos] = adjacent;
+            const block = 'p,div,section,article,li,td,th,blockquote,pre,h1,h2,h3,h4,h5,h6';
+            if (node.parentElement.closest(block) !== other.parentElement.closest(block)) return '';
+            const gap = document.createRange();
+            if (direction > 0) {
+                gap.setStart(node, offset + 1);
+                gap.setEnd(other, pos);
+            } else {
+                gap.setStart(other, pos + 1);
+                gap.setEnd(node, offset);
+            }
+            const fragment = gap.cloneContents();
+            fragment.querySelectorAll('rt,rp,script,style').forEach(el => el.remove());
+            return fragment.textContent || fragment.querySelector('br') ? '' : other.data.charAt(pos);
+        };
         const matches = new Map();
         keys.forEach((key, index) => {
             if (!key) return;
@@ -69,11 +92,10 @@ window.hoshiReader = {
                     Number(!!after && text.startsWith(after, start + key.length));
                 // A short word inside a longer passage is weak evidence on its own.
                 if (!score) {
-                    const [node, offset] = offsets[start];
-                    const [lastNode, lastOffset] = offsets[start + key.length - 1];
-                    const word = /[A-Za-z0-9]/;
-                    if ((word.test(key[0]) && word.test(node.data.charAt(offset - 1))) ||
-                        (word.test(key[key.length - 1]) && word.test(lastNode.data.charAt(lastOffset + 1)))) continue;
+                    const [node] = offsets[start];
+                    const word = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Nd}]/u;
+                    if ((word.test(key[0]) && word.test(adjacentLetter(start, -1))) ||
+                        (word.test(key[key.length - 1]) && word.test(adjacentLetter(start + key.length - 1, 1)))) continue;
                     if (key.length < 3 && node.data.replace(/[\s\p{P}]/gu, '') !== key) continue;
                 }
                 const old = matches.get(start);
@@ -654,6 +676,8 @@ window.hoshiReader = {
                 var parent = marker.parentNode;
                 marker.remove();
                 if (parent && parent.normalize) parent.normalize();
+                this.audioIndex = null;
+                this.audioCursor = null;
             }
         }
 

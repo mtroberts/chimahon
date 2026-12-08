@@ -1,5 +1,6 @@
 package chimahon.novel.audio
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -30,12 +31,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -45,6 +49,9 @@ import chimahon.novel.ui.reader.ReaderSettingsChoice
 import chimahon.novel.ui.reader.ReaderSettingsDisclosure
 import chimahon.novel.ui.reader.ReaderSettingsSheet
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import eu.kanade.tachiyomi.ui.player.getFileName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.i18n.stringResource
@@ -92,11 +99,26 @@ internal fun AudioFilesSheet(controller: AudioController, onDismiss: () -> Unit)
 
 @Composable
 private fun SetupPane(controller: AudioController, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var pickedAudio by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var pickedSrt by rememberSaveable { mutableStateOf<Uri?>(null) }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) controller.setAudio(uri)
+        pickedAudio = uri
     }
     val srtPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) controller.setSrt(uri)
+        pickedSrt = uri
+    }
+
+    val picked = pickedAudio ?: pickedSrt
+    if (picked != null) {
+        LaunchedEffect(picked) {
+            val name = withContext(Dispatchers.IO) { picked.getFileName(context) ?: picked.lastPathSegment }
+            if (pickedAudio != null) controller.setAudio(picked, name) else controller.setSrt(picked, name)
+            pickedAudio = null
+            pickedSrt = null
+        }
+        CircularProgressIndicator()
+        return
     }
 
     val files = controller.draft ?: controller.state

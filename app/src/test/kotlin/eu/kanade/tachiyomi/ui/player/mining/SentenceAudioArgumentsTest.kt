@@ -20,11 +20,12 @@ class SentenceAudioArgumentsTest {
     }
 
     @Test
-    fun `local audio names never enable HLS and cards use stereo ADTS`() {
+    fun `audiobook clips use the shared extraction arguments even with a playlist-like folder name`() {
         val path = "/novels/series.m3u8/voice.mp3"
         val input = SentenceAudioInputSpec(path, SentenceAudioInputKind.LOCAL_FILE, emptyList(), origin = SentenceAudioInputOrigin.NOVEL_AUDIO)
-        val args = SentenceAudioFfmpegArguments.sentenceAudio(input, path, 0.0, 1.0, "clip.aac").toList()
+        val args = SentenceAudioFfmpegArguments.sentenceAudio(input, path, 0.0, 1.0, "clip.m4a").toList()
         ("-allowed_extensions" in args) shouldBe false
-        args.windowed(4).contains(listOf("-ac", "2", "-f", "adts")) shouldBe true
+        val normal = input.copy(origin = SentenceAudioInputOrigin.EXTERNAL_AUDIO, value = "/novels/voice.mp3")
+        args shouldBe SentenceAudioFfmpegArguments.sentenceAudio(normal, path, 0.0, 1.0, "clip.m4a").toList()
     }
 }

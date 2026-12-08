@@ -21,6 +21,12 @@ class SrtParserTest {
     }
 
     @Test
+    fun `HTML subtitle text matches rendered book text`() {
+        val srt = "00:00:00,000 --> 00:00:02,000\nA &amp; B<br>C &#38; D <i>here</i>, 1 < 2"
+        SrtParser.parse(srt).single().text shouldBe "A & B C & D here, 1 < 2"
+    }
+
+    @Test
     fun `chapter matching ignores typographic differences in dialogue`() {
         "「明日 は晴れ！」".audioMatchText() shouldBe "明日は晴れ"
     }

@@ -107,7 +107,7 @@ class AudioFilesTest {
         controller.changeFiles()
         val replacement = mockk<Uri>(relaxed = true)
         every { replacement.toString() } returns "content://replacement"
-        controller.setSrt(replacement)
+        controller.setSrt(replacement, "replacement.srt")
         controller.draft?.srtUri shouldBe "content://replacement"
         controller.cancelChanges()
         controller.release()

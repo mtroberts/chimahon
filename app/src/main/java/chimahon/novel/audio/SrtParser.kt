@@ -1,6 +1,7 @@
 package chimahon.novel.audio
 
 import chimahon.novel.data.readLimited
+import org.jsoup.Jsoup
 
 /** One subtitle line: text plus its time span in the audio, in milliseconds. */
 data class SrtLine(
@@ -56,7 +57,6 @@ object SrtParser {
     private val TIME_LINE = Regex(
         """(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})""",
     )
-    private val HTML_TAG = Regex("""</?[a-zA-Z][^>]*>""")
     private val ASS_TAG = Regex("""\{\\[^}]*\}""")
 
     /**
@@ -93,8 +93,10 @@ object SrtParser {
             .mapIndexed { i, line -> line.copy(index = i) }
     }
 
-    private fun clean(row: String): String =
-        row.replace(HTML_TAG, "").replace(ASS_TAG, "").trim()
+    private fun clean(row: String): String {
+        val text = row.replace(ASS_TAG, "").trim()
+        return if ('<' in text || '&' in text) Jsoup.parseBodyFragment(text).body().text() else text
+    }
 
     private fun toMs(h: String, m: String, s: String, frac: String): Long {
         // "5" means 500 ms, "05" means 50 ms: pad on the right to 3 digits.
