@@ -323,6 +323,17 @@ fun ReaderWebView(
                     is WebViewCommand.JumpToFragment -> {
                         v.jumpToFragment(command.fragment)
                     }
+                    is WebViewCommand.FindVisibleAudioLine -> {
+                        if (v.visibility != View.VISIBLE || v.isImageOnly) {
+                            command.onResult(null)
+                            return@forEach
+                        }
+                        val chapter = v.currentUrl
+                        val args = "${JSONArray(command.lines)}, ${command.active}"
+                        v.evaluateJavascript("window.hoshiReader?.visibleAudioCue?.($args)") { result ->
+                            if (v.isAttachedToWindow && v.currentUrl == chapter) command.onResult(result?.toIntOrNull())
+                        }
+                    }
                     is WebViewCommand.FollowCue -> {
                         v.followCue(command)
                     }

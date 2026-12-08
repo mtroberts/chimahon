@@ -459,7 +459,7 @@ internal fun ReaderScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (listening?.active == true) ReaderThemedArea(currentSettings) {
-                    listening.Transport()
+                    listening.Transport(readyVm)
                 }
                 AnimatedVisibility(
                     visible = showHud,

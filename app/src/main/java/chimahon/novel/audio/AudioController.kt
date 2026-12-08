@@ -552,10 +552,19 @@ class AudioController(
         if (target != activeIndex) jumpTo(target)
     }
 
-    fun togglePlay() {
+    fun togglePlay(index: Int = activeIndex) {
         val mp = player ?: return
         if (isPlaying) {
+            following = false
             pauseNarration()
+            return
+        }
+        following = true
+        if (index != activeIndex) {
+            activeIndex = index
+            state = state.copy(positionMs = null)
+            persist()
+            playLine(index)
         } else if (resumeOnPlay) {
             if (!requestAudioFocus()) return
             resumeOnPlay = false
@@ -587,8 +596,9 @@ class AudioController(
     }
 
     fun selectSentence(sentence: String, offset: Int): SrtLine? {
-        pause()
         val cue = readingLines.cueAt(sentence, offset, activeIndex) ?: return null
+        if (isPlaying) return cue
+        pause()
         if (cue.index != activeIndex) state = state.copy(positionMs = null)
         activeIndex = cue.index
         persist()

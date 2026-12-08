@@ -2,6 +2,7 @@ package chimahon.novel.audio
 
 import android.content.Context
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Headphones
@@ -16,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -107,7 +109,28 @@ internal class BookListening private constructor(
     }
 
     @Composable
-    fun Transport() = AudioPlaybackPill(audio)
+    fun Transport(reader: ReaderViewModel) {
+        val context = LocalContext.current
+        AudioPlaybackPill(audio) {
+            if (audio.isPlaying || showingDial) {
+                audio.togglePlay()
+            } else {
+                val lines = audio.readingLines
+                val chapter = reader.index
+                val previous = audio.activeIndex
+                reader.bridge.send(WebViewCommand.FindVisibleAudioLine(lines.map { it.text }, previous) { index ->
+                    if (!active || showingDial || !audio.ready || audio.isPlaying || choosingFiles ||
+                        reader.index != chapter || audio.readingLines !== lines || audio.activeIndex != previous
+                    ) return@FindVisibleAudioLine
+                    if (index == null) {
+                        Toast.makeText(context, "No matching audio on this page", Toast.LENGTH_SHORT).show()
+                    } else {
+                        audio.togglePlay(index)
+                    }
+                })
+            }
+        }
+    }
 
     @Composable
     fun Content(

@@ -63,6 +63,7 @@ sealed interface WebViewCommand {
     data class ApplySettings(val settings: ReaderSettings) : WebViewCommand
     data class ChangeFocusMode(val focusMode: Boolean) : WebViewCommand
     data class Paginate(val forward: Boolean) : WebViewCommand
+    data class FindVisibleAudioLine(val lines: List<String>, val active: Int, val onResult: (Int?) -> Unit) : WebViewCommand
     data class FollowCue(val text: String?, val index: Int, val before: String, val after: String) : WebViewCommand
     data object ClearSelection : WebViewCommand
     data class HighlightSelection(val charCount: Int) : WebViewCommand

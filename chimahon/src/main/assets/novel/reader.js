@@ -9,15 +9,8 @@ window.hoshiReader = {
     // Added \p{Script=Hangul} to support Korean and clarified the CJK ideograph property.
     ttuRegexNegated: /[^0-9A-Za-z○◯々-〇〻ぁ-ゖゝ-ゞァ-ヺー０-９Ａ-Ｚａ-ｚｦ-ﾝ\p{Radical}\p{Unified_Ideograph}\p{Script=Hangul}]+/gimu,
 
-    followCue: function(text, index, before = '', after = '') {
-        const highlights = window.CSS?.highlights;
-        highlights?.delete('audio');
-        if (!text) {
-            this.audioCursor = null;
-            return false;
-        }
-
-        // Keep source offsets for ranges spanning ruby base text or inline markup.
+    audioTextIndex: function() {
+        // Map normalized chapter text back to DOM ranges for matching and highlighting.
         if (!this.audioIndex) {
             const walker = this.createWalker();
             const offsets = [];
@@ -33,9 +26,80 @@ window.hoshiReader = {
             }
             this.audioIndex = { text: characters.join(''), offsets };
         }
+        return this.audioIndex;
+    },
+
+    visibleAudioCue: function(lines, active) {
+        const { text, offsets } = this.audioTextIndex();
+        if (!offsets.length) return null;
+        const range = document.createRange();
+        // Find the first and last visible character in reading order, including split columns.
+        function edge(lo, hi, last) {
+            const [firstNode, firstOffset] = offsets[lo];
+            const [lastNode, lastOffset] = offsets[hi];
+            range.setStart(firstNode, firstOffset);
+            range.setEnd(lastNode, lastOffset + 1);
+            if (!Array.from(range.getClientRects()).some(r => r.width > 0 && r.height > 0 &&
+                r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight)) return -1;
+            if (lo === hi) return lo;
+            const mid = Math.floor((lo + hi) / 2);
+            const found = last ? edge(mid + 1, hi, true) : edge(lo, mid, false);
+            if (found >= 0) return found;
+            return last ? edge(lo, mid, true) : edge(mid + 1, hi, false);
+        }
+        const first = edge(0, offsets.length - 1, false);
+        if (first < 0) return null;
+        const end = edge(first, offsets.length - 1, true) + 1;
+        const keys = lines.map(line => line.replace(/[\s\p{P}]/gu, ''));
+        const longest = keys.reduce((max, key) => Math.max(max, key.length), 0);
+        const base = Math.max(0, first - longest + 1);
+        const page = text.slice(base, end + longest - 1);
+        const matches = new Map();
+        keys.forEach((key, index) => {
+            if (!key) return;
+            for (let at = page.indexOf(key); at >= 0; at = page.indexOf(key, at + 1)) {
+                const start = base + at;
+                if (start >= end || start + key.length <= first) continue;
+                const before = keys[index - 1], after = keys[index + 1];
+                const score = Number(!!before && text.endsWith(before, start)) +
+                    Number(!!after && text.startsWith(after, start + key.length));
+                // A short word inside a longer passage is weak evidence on its own.
+                if (!score) {
+                    const [node, offset] = offsets[start];
+                    const [lastNode, lastOffset] = offsets[start + key.length - 1];
+                    const word = /[A-Za-z0-9]/;
+                    if ((word.test(key[0]) && word.test(node.data.charAt(offset - 1))) ||
+                        (word.test(key[key.length - 1]) && word.test(lastNode.data.charAt(lastOffset + 1)))) continue;
+                    if (key.length < 3 && node.data.replace(/[\s\p{P}]/gu, '') !== key) continue;
+                }
+                const old = matches.get(start);
+                // Adjacent lines distinguish repeated dialogue. Leave tied recordings ambiguous.
+                if (!old || score > old.score || (score === old.score && key.length > old.length)) {
+                    matches.set(start, { start, index, score, length: key.length });
+                } else if (score === old.score && key.length === old.length) {
+                    old.index = -1;
+                }
+            }
+        });
+        const candidates = Array.from(matches.values()).filter(match => match.index >= 0);
+        candidates.sort((a, b) => Number(b.index === active) - Number(a.index === active) || a.start - b.start);
+        const match = candidates[0];
+        if (!match) return null;
+        this.audioCursor = { index: match.index, start: match.start };
+        return match.index;
+    },
+
+    followCue: function(text, index, before = '', after = '') {
+        const highlights = window.CSS?.highlights;
+        highlights?.delete('audio');
+        if (!text) {
+            this.audioCursor = null;
+            return false;
+        }
+
         const needle = text.replace(/[\s\p{P}]/gu, '');
         if (!needle) return false;
-        const chapter = this.audioIndex;
+        const chapter = this.audioTextIndex();
         const previous = this.audioCursor;
         let start = previous && index < previous.index
             ? chapter.text.lastIndexOf(needle, previous.start - 1)

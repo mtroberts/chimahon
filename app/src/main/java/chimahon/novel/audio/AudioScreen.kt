@@ -528,7 +528,7 @@ internal fun AudioSettings(
 }
 
 @Composable
-internal fun AudioPlaybackPill(controller: AudioController) {
+internal fun AudioPlaybackPill(controller: AudioController, onPlayPause: () -> Unit) {
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.84f),
@@ -542,10 +542,7 @@ internal fun AudioPlaybackPill(controller: AudioController) {
             }) {
                 Icon(Icons.Filled.SkipPrevious, "Previous line", Modifier.size(20.dp))
             }
-            IconButton(enabled = controller.ready, onClick = {
-                if (!controller.isPlaying) controller.following = true
-                controller.togglePlay()
-            }) {
+            IconButton(enabled = controller.ready, onClick = onPlayPause) {
                 val playing = controller.isPlaying
                 Icon(
                     if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
