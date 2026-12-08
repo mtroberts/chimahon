@@ -218,13 +218,11 @@ fun ReaderWebView(
                         Log.d("ReaderWebView", "onPageStarted: url=$url")
                         alpha = 0f
                         visibility = View.VISIBLE
-                        pageReady = false
                         lastLoadedUrl = null
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         Log.d("ReaderWebView", "onPageFinished: url=$url, size=${view?.width}x${view?.height}")
-                        pageReady = true
                         injectReader()
                     }
 
@@ -415,7 +413,6 @@ private class ReaderAndroidWebView(
     var pendingProgress: Double = 0.0
     var lastAppliedSettings: ReaderSettings = readerSettings
 
-    internal var pageReady = false
     internal var lastLoadedUrl: String? = null
     internal var lastLoadedWidth: Int = -1
     internal var lastLoadedHeight: Int = -1
@@ -552,14 +549,10 @@ private class ReaderAndroidWebView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0 && (w != oldw || h != oldh) && pageReady) {
+        if (w > 0 && h > 0 && (w != oldw || h != oldh) && lastLoadedUrl != null && !isImageOnly) {
             lastLoadedWidth = w
             lastLoadedHeight = h
-            post {
-                if (pageReady) {
-                    if (isImageOnly) injectReader() else applySettings(readerSettings)
-                }
-            }
+            post { applySettings(readerSettings) }
         }
     }
 
@@ -1553,7 +1546,6 @@ private class ReaderJavascriptBridge(
     private val onSentenceReadyCallback: (sentence: String) -> Unit = {},
     private val onImageTappedCallback: (imageUrl: String) -> Unit = {},
 ) {
-    /** Callback for selection rects from JS. Set by the hosting Activity. */
 
     @JavascriptInterface
     fun restoreCompleted(epoch: Int = 0) {

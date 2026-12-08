@@ -1,6 +1,8 @@
 package chimahon.novel.audio
 
 import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import chimahon.novel.data.BookStorage
 import chimahon.novel.source.LocalNovelFiles
 import chimahon.novel.source.audioExtensions
@@ -8,13 +10,26 @@ import chimahon.novel.source.recoverOverwrites
 import com.hippo.unifile.UniFile
 import java.io.File
 
-internal fun audioFolder(context: Context, key: String): UniFile? {
+internal fun audioFolder(context: Context, key: String, linked: AudioState? = null): UniFile? {
     if (key.isBlank() || key in setOf(".", "..") || File(key).name != key) return null
     val publicRoot = if (BookStorage.isSourceBook(key)) null else LocalNovelFiles.publicRootUni(context)
     val folder = publicRoot?.findFile(key)?.takeIf { it.isDirectory }
         ?: File(BookStorage.getBooksDirectory(context), key).takeIf { it.isDirectory }?.let(UniFile::fromFile)
-    folder?.recoverOverwrites(context)
+    if (folder == null) return null
+    val links = listOfNotNull(linked?.audioUri, linked?.srtUri)
+    if (links.isEmpty() || links.any { folder.mayContain(context, Uri.parse(it)) }) {
+        folder.recoverOverwrites(context)
+    }
     return folder
+}
+
+// A provider may use opaque document IDs. If it cannot establish ancestry, recover first.
+private fun UniFile.mayContain(context: Context, file: Uri): Boolean = when {
+    uri.scheme != file.scheme || uri.authority != file.authority -> false
+    uri.scheme == "file" -> File(file.path.orEmpty()).canonicalFile.parentFile == File(uri.path.orEmpty()).canonicalFile
+    uri.authority == "com.android.externalstorage.documents" ->
+        runCatching { DocumentsContract.isChildDocument(context.contentResolver, uri, file) }.getOrDefault(true)
+    else -> true
 }
 
 internal fun matchAudioFiles(

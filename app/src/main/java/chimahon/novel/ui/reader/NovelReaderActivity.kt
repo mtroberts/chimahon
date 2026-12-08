@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
+import chimahon.novel.audio.BookListening
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.BookStorage
 import chimahon.novel.data.NovelReaderSettings
@@ -61,11 +62,20 @@ open class NovelReaderActivity : ComponentActivity() {
     protected var bookMetadata: BookMetadata? = null
     protected var showHud by androidx.compose.runtime.mutableStateOf(false)
 
-    protected open fun handleVolumeKey(forward: Boolean): Boolean {
+    private var listening by androidx.compose.runtime.mutableStateOf<BookListening?>(null)
+
+    private fun turnPage(forward: Boolean, chapter: Boolean = false): Boolean {
         val vm = readerViewModel ?: return false
-        vm.bridge.paginate(forward)
+        val controls = listening
+        when {
+            controls?.showingDial == true -> controls.turnDialPage(forward)
+            chapter -> vm.onChapterEdge(if (forward) NovelTurnDirection.NEXT else NovelTurnDirection.PREV)
+            else -> vm.bridge.paginate(forward)
+        }
         return true
     }
+
+    protected open fun handleVolumeKey(forward: Boolean): Boolean = turnPage(forward)
 
     /** Called once the novel reader view model is available. */
     protected open fun onReaderViewModelReady(viewModel: ReaderViewModel) = Unit
@@ -95,35 +105,27 @@ open class NovelReaderActivity : ComponentActivity() {
                 if (handleVolumeKey(true)) return true
             }
             android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_PAGE_UP -> {
-                readerViewModel?.bridge?.paginate(false)
+                turnPage(false)
                 return true
             }
             android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> {
-                readerViewModel?.bridge?.paginate(true)
+                turnPage(true)
                 return true
             }
             android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (ctrlPressed) {
-                    readerViewModel?.onChapterEdge(NovelTurnDirection.PREV)
-                } else {
-                    readerViewModel?.bridge?.paginate(false)
-                }
+                turnPage(false, chapter = ctrlPressed)
                 return true
             }
             android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (ctrlPressed) {
-                    readerViewModel?.onChapterEdge(NovelTurnDirection.NEXT)
-                } else {
-                    readerViewModel?.bridge?.paginate(true)
-                }
+                turnPage(true, chapter = ctrlPressed)
                 return true
             }
             android.view.KeyEvent.KEYCODE_N -> {
-                readerViewModel?.onChapterEdge(NovelTurnDirection.NEXT)
+                turnPage(true, chapter = true)
                 return true
             }
             android.view.KeyEvent.KEYCODE_P -> {
-                readerViewModel?.onChapterEdge(NovelTurnDirection.PREV)
+                turnPage(false, chapter = true)
                 return true
             }
             android.view.KeyEvent.KEYCODE_MENU -> {
@@ -225,9 +227,11 @@ open class NovelReaderActivity : ComponentActivity() {
                     onDismissPopupRequested = { onDismissPopupRequested() },
                     isPopupActive = isPopupActive,
                     onViewModelReady = { viewModel ->
+                        listening = viewModel?.let { BookListening.forBook(this@NovelReaderActivity, root.name, it.isLocalBook) }
                         readerViewModel = viewModel
                         viewModel?.let { onReaderViewModelReady(it) }
                     },
+                    listening = listening,
                     additionalSettings = { AdditionalAppearanceSettings() },
                     settingsNamespace = getSettingsNamespace(),
                     recognizeImage = { bitmap, language -> recognizeImage(bitmap, language) },

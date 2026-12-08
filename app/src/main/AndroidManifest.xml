@@ -195,13 +195,11 @@
 
         <activity
             android:name=".ui.library.novels.ChimaReaderActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:theme="@style/Theme.Tachiyomi" />
 
         <activity
             android:name="chimahon.novel.ui.reader.NovelReaderActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 

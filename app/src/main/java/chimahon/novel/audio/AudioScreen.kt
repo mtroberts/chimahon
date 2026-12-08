@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +50,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -65,7 +65,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -103,15 +102,6 @@ private class AlignGuard {
     var count = 0
     var job: Job? = null
     val active: Boolean get() = count > 0
-}
-
-@Composable
-internal fun rememberAudioController(bookKey: String, isLocalBook: Boolean): AudioController {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val controller = remember(bookKey, isLocalBook) { AudioController(context, bookKey, isLocalBook, scope) }
-    DisposableEffect(controller) { onDispose { controller.release() } }
-    return controller
 }
 
 @Composable
@@ -156,14 +146,13 @@ internal fun AudioFilesSheet(controller: AudioController, onDismiss: () -> Unit)
 }
 
 @Composable
-internal fun AudioLines(
+internal fun AudioDial(
     controller: AudioController,
     settings: ReaderSettings,
     isPopupActive: Boolean,
     onLookup: (ReaderLookup) -> Unit,
     onDismissPopup: () -> Unit,
     onToggleHud: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val fontName = settings.selectedFont
     val fontUrl = settings.fontUrl
@@ -178,7 +167,8 @@ internal fun AudioLines(
         }
     }
 
-    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    val backgroundTap = if (isPopupActive) onDismissPopup else onToggleHud
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LineByLineView(
             controller = controller,
             fontFamily = fontFamily,
@@ -188,12 +178,17 @@ internal fun AudioLines(
             isPopupActive = isPopupActive,
             onLookup = onLookup,
             onDismissPopup = onDismissPopup,
-            onToggleHud = onToggleHud,
+            onBackgroundTap = backgroundTap,
             modifier = Modifier
                 .windowInsetsPadding(
                     WindowInsets.displayCutout.union(WindowInsets.navigationBarsIgnoringVisibility.only(WindowInsetsSides.Horizontal)),
                 )
-                .pointerInput(onToggleHud) { detectTapGestures { onToggleHud() } },
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClickLabel = stringResource(if (isPopupActive) MR.strings.action_close else MR.strings.toggle_reader_controls),
+                    onClick = backgroundTap,
+                ),
         )
     }
 }
@@ -266,7 +261,7 @@ private fun LineByLineView(
     isPopupActive: Boolean,
     onLookup: (ReaderLookup) -> Unit,
     onDismissPopup: () -> Unit,
-    onToggleHud: () -> Unit,
+    onBackgroundTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -399,7 +394,7 @@ private fun LineByLineView(
                         if (isPopupActive) onDismissPopup()
                         controller.jumpTo(index)
                     },
-                    onBackgroundTap = { if (isPopupActive) onDismissPopup() else onToggleHud() },
+                    onBackgroundTap = onBackgroundTap,
                     onLookupAt = { offset, anchor ->
                         val word = wordFrom(displayText, offset)
                         if (word.isNotBlank()) {
@@ -480,9 +475,17 @@ private fun LineByLineItem(
                 .onGloballyPositioned { origin = it.positionInWindow() }
                 .pointerInput(active, text, onBackgroundTap) {
                     detectTapGestures { position ->
-                        val hit = layout?.glyphAt(position, origin)
+                        val hit = layout?.let { result ->
+                            result.glyphAt(position, origin) { caret ->
+                                when {
+                                    result.getBoundingBox(caret).contains(position) -> caret
+                                    caret > 0 && result.getBoundingBox(caret - 1).contains(position) -> caret - 1
+                                    else -> null
+                                }
+                            }
+                        }
                         when {
-                            hit == null || !hit.bounds.contains(position + origin) -> onBackgroundTap()
+                            hit == null -> onBackgroundTap()
                             active -> onLookupAt(hit.offset, hit.bounds)
                             else -> onJump()
                         }
@@ -525,16 +528,7 @@ internal fun AudioSettings(
 }
 
 @Composable
-internal fun AudioPlaybackPill(controller: AudioController, onNavigate: () -> Unit) {
-    var queued by remember(controller) { mutableStateOf(false) }
-    LaunchedEffect(controller.ready, controller.loading, controller.draft, queued) {
-        if (controller.draft != null) {
-            queued = false
-        } else if (queued && controller.ready && !controller.loading) {
-            queued = false
-            controller.togglePlay()
-        }
-    }
+internal fun AudioPlaybackPill(controller: AudioController) {
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.84f),
@@ -543,16 +537,16 @@ internal fun AudioPlaybackPill(controller: AudioController, onNavigate: () -> Un
     ) {
         Row {
             IconButton(enabled = controller.ready, onClick = {
-                onNavigate()
+                controller.following = true
                 controller.step(-1)
             }) {
                 Icon(Icons.Filled.SkipPrevious, "Previous line", Modifier.size(20.dp))
             }
-            IconButton(onClick = {
-                onNavigate()
-                if (controller.ready) controller.togglePlay() else queued = !queued
+            IconButton(enabled = controller.ready, onClick = {
+                if (!controller.isPlaying) controller.following = true
+                controller.togglePlay()
             }) {
-                val playing = controller.isPlaying || queued
+                val playing = controller.isPlaying
                 Icon(
                     if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     if (playing) stringResource(MR.strings.action_pause) else "Play line",
@@ -560,7 +554,7 @@ internal fun AudioPlaybackPill(controller: AudioController, onNavigate: () -> Un
                 )
             }
             IconButton(enabled = controller.ready, onClick = {
-                onNavigate()
+                controller.following = true
                 controller.step(1)
             }) {
                 Icon(Icons.Filled.SkipNext, "Next line", Modifier.size(20.dp))

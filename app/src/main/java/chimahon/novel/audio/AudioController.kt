@@ -151,7 +151,11 @@ class AudioController(
         persist()
     }
 
+    internal var following by mutableStateOf(false)
+    private var playbackActive = false
+
     suspend fun prepare() {
+        playbackActive = true
         restoreJob.join()
         if (!ready && !loading && draft == null) load(state.takeIf { hasFiles })
     }
@@ -180,6 +184,8 @@ class AudioController(
     }
 
     fun leavePlayback() {
+        playbackActive = false
+        following = false
         if (!ready) cancelChanges()
         pause()
     }
@@ -208,7 +214,7 @@ class AudioController(
         val files = draft ?: state
         if (files.filesUnlinked && (files.audioUri == null || files.srtUri == null)) {
             listOfNotNull(files.audioUri, files.srtUri).forEach { keepAccess(Uri.parse(it)) }
-            pause()
+            leavePlayback()
             releasePlayer()
             ready = false
             discovered = null
@@ -261,7 +267,8 @@ class AudioController(
             LocalNovelFiles.mutationLock.lock()
             try {
                 val candidate = withContext(Dispatchers.IO) {
-                    val folder = audioFolder(context, bookKey)
+                    val copy = manual && isLocalBook && Injekt.get<NovelLibraryPreferences>().copyAudioFiles().get()
+                    val folder = audioFolder(context, bookKey, selection.takeUnless { copy })
                     when {
                         selection == null -> {
                             val rejected = recovery?.rejected.orEmpty()
@@ -273,7 +280,7 @@ class AudioController(
                                 rejected = rejected,
                             )
                         }
-                        manual && isLocalBook && Injekt.get<NovelLibraryPreferences>().copyAudioFiles().get() -> {
+                        copy -> {
                             checkNotNull(folder) { "Book folder unavailable" }
                             folder.copySelection(context, selection, transaction, decisions)
                         }
@@ -463,7 +470,7 @@ class AudioController(
     private fun playbackFailed(message: String) {
         releasePlayer()
         ready = false
-        if (draft == null) draft = state
+        if (playbackActive && draft == null) draft = state
         error = message
     }
 
@@ -591,6 +598,7 @@ class AudioController(
     // ---------------------------------------------------------------- settings
 
     fun setLineByLine(enabled: Boolean) {
+        following = playbackActive
         state = state.copy(lineByLine = enabled)
         persist()
     }

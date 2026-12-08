@@ -592,6 +592,8 @@
     <string name="default_category">Default category</string>
     <string name="default_anime_category">Default anime category</string>
     <string name="pref_novel_audio">Audio</string>
+    <string name="listening_mode">Listening mode</string>
+    <string name="toggle_reader_controls">Toggle reader controls</string>
     <string name="pref_listening">Listening</string>
     <string name="pref_automatic_listening">Automatically enable listening mode</string>
     <string name="listening_remember">Remember</string>

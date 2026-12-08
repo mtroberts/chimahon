@@ -22,11 +22,7 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import chimahon.novel.audio.AudioFilesSheet
-import chimahon.novel.audio.AudioLines
-import chimahon.novel.audio.AudioPlaybackPill
-import chimahon.novel.audio.AudioSettings
-import chimahon.novel.audio.rememberAudioController
+import chimahon.novel.audio.BookListening
 import chimahon.novel.data.BookImporter
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.Statistics
@@ -44,7 +40,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import tachiyomi.domain.library.service.NovelLibraryPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -59,7 +54,7 @@ enum class ActiveSheet {
 }
 
 @Composable
-fun ReaderScreen(
+internal fun ReaderScreen(
     book: BookMetadata,
     novelId: Long? = null,
     chapterIndex: Int? = null,
@@ -75,12 +70,10 @@ fun ReaderScreen(
     additionalSettings: @Composable ColumnScope.() -> Unit = {},
     settingsNamespace: String? = null,
     recognizeImage: suspend (Bitmap, OcrLanguage) -> List<OcrResult> = { _, _ -> emptyList() },
+    listening: BookListening? = null,
 ) {
     val context = LocalContext.current
 
-    val automaticListening = remember(book.id) { Injekt.get<NovelLibraryPreferences>().automaticListening().get() }
-    var listening by androidx.compose.runtime.saveable.rememberSaveable(book.id) { mutableStateOf<Boolean?>(null) }
-    var automaticStart by androidx.compose.runtime.saveable.rememberSaveable(book.id) { mutableStateOf(false) }
     var focusMode by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
     var tappedImageUri by remember { mutableStateOf<String?>(null) }
@@ -293,16 +286,10 @@ fun ReaderScreen(
     ) {
         Log.d("ReaderScreen", "BoxWithConstraints: maxHeight=$maxHeight, maxWidth=$maxWidth")
 
-        // Keep the viewport stable across HUD changes, but recapture it when the window changes size.
-        var webViewHeightDp by remember(maxWidth, maxHeight) { mutableStateOf<Dp?>(null) }
+        // Capture initial height once, then use requiredHeight to override parent constraints
+        var webViewHeightDp by remember { mutableStateOf<Dp?>(null) }
         val density = LocalDensity.current
 
-        val readyVm = (loadState as? ReaderLoadState.Ready)?.viewModel
-        val audio = if (readyVm != null) {
-            rememberAudioController(book.folder ?: book.id, readyVm.isLocalBook)
-        } else null
-        val audioActive = listening == true && audio != null
-        var following by androidx.compose.runtime.saveable.rememberSaveable(book.id, audioActive) { mutableStateOf(false) }
         val heightModifier = if (webViewHeightDp != null) {
             Modifier.requiredHeight(webViewHeightDp!!)
         } else {
@@ -382,13 +369,7 @@ fun ReaderScreen(
                         tapZonePx = tapZonePx,
                         isPopupActive = isPopupActive,
                         onDismissPopupRequested = onDismissPopupRequested,
-                        onTextSelected = { lookup ->
-                            val controller = audio?.takeIf { audioActive && !it.state.lineByLine && it.ready }
-                            val cue = controller?.selectSentence(lookup.sentence, lookup.sentenceOffset)
-                            onLookupRequested(
-                                if (controller != null && cue != null) lookup.copy(audio = controller.sentenceAudioProvider(cue)) else lookup,
-                            )
-                        },
+                        onTextSelected = { onLookupRequested(listening?.withAudio(it) ?: it) },
                         onSentenceReady = onSentenceReady,
                         onInternalLinkClicked = { viewModel.jumpToUrl(it) },
                         onPageTurned = {
@@ -398,6 +379,10 @@ fun ReaderScreen(
                         onScrollMoved = { if (viewModel.einkRefreshOnScroll) einkRefreshHost.triggerScroll() },
                         onImageTapped = { uri -> tappedImageUri = uri },
                     )
+
+                    listening?.Content(viewModel, currentSettings, showHud, isPopupActive, onLookupRequested, onDismissPopupRequested) {
+                        onShowHudChanged(!showHud)
+                    }
 
                     if (viewModel.einkRefreshOnPageTurn || viewModel.einkRefreshOnScroll) {
                         EinkRefreshOverlay(
@@ -417,6 +402,8 @@ fun ReaderScreen(
             }
         }
 
+        // Overlays — direct BoxWithConstraints children (BoxScope available)
+        val readyVm = (loadState as? ReaderLoadState.Ready)?.viewModel
 
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner, readyVm) {
@@ -430,77 +417,6 @@ fun ReaderScreen(
             }
             lifecycleOwner.lifecycle.addObserver(observer)
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-        }
-
-        if (audio != null && readyVm != null) {
-            LaunchedEffect(audio) {
-                if (listening == null) {
-                    val start = audio.shouldStartListening(automaticListening)
-                    if (listening == null) {
-                        automaticStart = start
-                        listening = start
-                    }
-                }
-            }
-            LaunchedEffect(audio, showHud) {
-                if (showHud) audio.checkFiles()
-            }
-            val lines = audio.lines
-            LaunchedEffect(audio, lines) {
-                if (lines.isNotEmpty()) audio.applyBookText(lines, readyVm.bookCueText(lines))
-            }
-            if (audioActive) {
-                LaunchedEffect(audio) { audio.prepare() }
-                LaunchedEffect(audio.ready, audio.state.filesUnlinked) {
-                    if (audio.ready) {
-                        automaticStart = false
-                        audio.rememberListening(true)
-                    } else if (audio.state.filesUnlinked) {
-                        listening = false
-                    }
-                }
-                DisposableEffect(audio) {
-                    onDispose {
-                        audio.leavePlayback()
-                        readyVm.followAudioCue(null, "", "")
-                    }
-                }
-                val readingLines = audio.readingLines
-                val index = audio.activeIndex
-                LaunchedEffect(following, audio.state.lineByLine, readingLines, index) {
-                    readyVm.followAudioCue(
-                        readingLines.getOrNull(index).takeIf { following && !audio.state.lineByLine },
-                        readingLines.getOrNull(index - 1)?.text.orEmpty(),
-                        readingLines.getOrNull(index + 1)?.text.orEmpty(),
-                    )
-                }
-                if (audio.ready && audio.state.lineByLine) {
-                    ReaderThemedArea(currentSettings) {
-                        AudioLines(
-                            controller = audio,
-                            settings = currentSettings,
-                            isPopupActive = isPopupActive,
-                            onLookup = onLookupRequested,
-                            onDismissPopup = onDismissPopupRequested,
-                            onToggleHud = { onShowHudChanged(!showHud) },
-                        )
-                    }
-                }
-            }
-            if (automaticStart && audio.draft != null && !audio.ready) {
-                LaunchedEffect(audio) {
-                    audio.cancelChanges()
-                    automaticStart = false
-                    listening = false
-                }
-            } else if (audio.draft != null) {
-                ReaderThemedArea(currentSettings) {
-                    AudioFilesSheet(audio) {
-                        audio.cancelChanges()
-                        if (!audio.ready) listening = false
-                    }
-                }
-            }
         }
 
         if (readyVm != null) {
@@ -535,23 +451,20 @@ fun ReaderScreen(
                 )
             }
 
+            // Bottom HUD
             Column(
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .then(if (audioActive) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom)) else Modifier),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (audioActive) {
-                    ReaderThemedArea(currentSettings) {
-                        AudioPlaybackPill(audio) { following = true }
-                    }
+                if (listening?.active == true) ReaderThemedArea(currentSettings) {
+                    listening.Transport()
                 }
                 AnimatedVisibility(
                     visible = showHud,
-                    enter = if (audioActive) expandVertically(expandFrom = Alignment.Bottom) + fadeIn()
-                        else slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                    exit = if (audioActive) shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()
-                        else slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                 ) {
                     ReaderBottomBar(
                         focusMode = focusMode,
@@ -560,16 +473,10 @@ fun ReaderScreen(
                         contentColor = currentSettings.textColor,
                         onToggleHud = { onShowHudChanged(false) },
                         onToggleFocusMode = { focusMode = true },
-                        listeningAvailable = audio?.restored == true && (audio.filesAvailable || audioActive),
-                        audioActive = audioActive,
-                        onToggleAudio = {
-                            automaticStart = false
-                            listening = !audioActive
-                            if (audioActive) audio.rememberListening(false)
-                        },
                         onOpenChapters = { activeSheet = ActiveSheet.Chapters },
                         onOpenAppearance = { activeSheet = ActiveSheet.Appearance },
                         onOpenStatistics = { activeSheet = ActiveSheet.Statistics },
+                        listening = listening,
                     )
                 }
             }
@@ -580,30 +487,16 @@ fun ReaderScreen(
             is ReaderLoadState.Ready -> {
                 val viewModel = state.viewModel
                 // Pause tracking while any sheet is open, resume when dismissed
-                LaunchedEffect(activeSheet, audio?.draft != null) {
-                    viewModel.setTrackingLocked(activeSheet != null || audio?.draft != null)
+                LaunchedEffect(activeSheet, listening?.choosingFiles) {
+                    viewModel.setTrackingLocked(activeSheet != null || listening?.choosingFiles == true)
                 }
                 activeSheet?.let { sheet ->
                     ReaderThemedArea(viewModel.getReaderSettings(context)) {
                         when (sheet) {
-                            ActiveSheet.Appearance -> AppearanceSheet(
-                                viewModel,
-                                additionalSettings,
-                                readerAudio = {
-                                    if (audio != null) {
-                                        AudioSettings(audio, active = audioActive, onViewChange = {
-                                            following = true
-                                            audio.setLineByLine(it)
-                                        }) {
-                                            if (listening == null) listening = false
-                                            automaticStart = false
-                                            activeSheet = null
-                                            audio.changeFiles()
-                                        }
-                                    }
-                                },
-                                onDismiss = { activeSheet = null },
-                            )
+                            ActiveSheet.Appearance -> AppearanceSheet(viewModel, additionalSettings = {
+                                listening?.Settings { activeSheet = null }
+                                additionalSettings()
+                            }) { activeSheet = null }
                             ActiveSheet.Chapters -> ChapterListSheet(viewModel) { activeSheet = null }
                             ActiveSheet.Statistics -> StatisticsSheet(viewModel) { activeSheet = null }
                         }
@@ -695,12 +588,10 @@ private fun ReaderBottomBar(
     contentColor: Int,
     onToggleHud: () -> Unit,
     onToggleFocusMode: () -> Unit,
-    listeningAvailable: Boolean,
-    audioActive: Boolean,
-    onToggleAudio: () -> Unit,
     onOpenChapters: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenStatistics: () -> Unit,
+    listening: BookListening?,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -722,14 +613,8 @@ private fun ReaderBottomBar(
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (listeningAvailable) {
-                IconToggleButton(checked = audioActive, onCheckedChange = { onToggleAudio() }) {
-                    Icon(
-                        Icons.Outlined.Headphones,
-                        contentDescription = "Listening mode",
-                        tint = if (audioActive) MaterialTheme.colorScheme.primary else Color(contentColor)
-                    )
-                }
+            CompositionLocalProvider(LocalContentColor provides Color(contentColor)) {
+                listening?.ListeningToggle()
             }
             IconButton(onClick = onOpenChapters) {
                 Icon(

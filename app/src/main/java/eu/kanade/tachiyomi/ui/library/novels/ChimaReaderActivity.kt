@@ -423,11 +423,6 @@ class ChimaReaderActivity : NovelReaderActivity() {
         }
     }
 
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        super.onConfigurationChanged(newConfig)
-        onDismissPopupRequested()
-    }
-
     override fun onDismissPopupRequested() {
         super.onDismissPopupRequested()
         popupVisible = false
