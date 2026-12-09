@@ -31,7 +31,6 @@ import chimahon.novel.data.BookMetadata
 import chimahon.novel.ui.reader.ReaderLookup
 import chimahon.novel.ui.reader.ReaderViewModel
 import chimahon.novel.ui.reader.WebViewCommand
-import eu.kanade.presentation.theme.TachiyomiTheme
 import tachiyomi.domain.library.service.NovelLibraryPreferences
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -209,11 +208,9 @@ internal class BookListening private constructor(
                     updateEntry(Entry.OFF)
                 }
             } else {
-                TachiyomiTheme {
-                    AudioFilesSheet(audio) {
-                        audio.cancelChanges()
-                        if (!audio.ready) updateEntry(Entry.OFF)
-                    }
+                AudioFilesSheet(audio) {
+                    audio.cancelChanges()
+                    if (!audio.ready) updateEntry(Entry.OFF)
                 }
             }
         }

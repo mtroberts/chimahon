@@ -499,7 +499,7 @@ internal fun ReaderScreen(
                             ActiveSheet.Appearance -> AppearanceSheet(
                                 viewModel = viewModel,
                                 additionalSettings = additionalSettings,
-                                leadingSettings = { TachiyomiTheme { listening?.Settings { activeSheet = null } } },
+                                leadingSettings = { listening?.Settings { activeSheet = null } },
                                 onDismiss = { activeSheet = null },
                             )
                             ActiveSheet.Chapters -> ChapterListSheet(viewModel) { activeSheet = null }
