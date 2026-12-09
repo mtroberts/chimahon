@@ -41,7 +41,7 @@ import uy.kohesive.injekt.api.get
 class AudioController(
     private val context: Context,
     private val bookKey: String,
-    private val isLocalBook: Boolean,
+    internal val isLocalBook: Boolean,
     private val scope: CoroutineScope,
 ) {
     var state by mutableStateOf(AudioState())

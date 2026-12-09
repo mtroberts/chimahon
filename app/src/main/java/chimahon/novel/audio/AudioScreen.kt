@@ -91,7 +91,11 @@ internal fun AudioFilesSheet(controller: AudioController, onDismiss: () -> Unit)
                 CircularProgressIndicator()
             } else {
                 SetupPane(controller, onDismiss)
-                TextButton(onClick = controller::useFolder) { Text("Use files in book folder") }
+                if (controller.isLocalBook) {
+                    OutlinedButton(onClick = controller::useFolder, modifier = Modifier.fillMaxWidth()) {
+                        Text("Use files in local novel folder")
+                    }
+                }
             }
         }
     }
