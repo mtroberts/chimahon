@@ -62,7 +62,9 @@ internal class BookListening private constructor(
     }
 
     fun withAudio(lookup: ReaderLookup): ReaderLookup {
-        if (!active || !audio.ready) return lookup
+        if (!active || !audio.ready) {
+            return lookup.copy(audio = audio.linkedSentenceAudio(lookup.sentence, lookup.sentenceOffset))
+        }
         val cue = audio.selectSentence(lookup.sentence, lookup.sentenceOffset) ?: return lookup
         return lookup.copy(audio = audio.sentenceAudioProvider(cue))
     }

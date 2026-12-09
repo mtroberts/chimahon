@@ -38,12 +38,15 @@ class SrtParserTest {
         lines.cueAt(sentence, sentence.indexOf("明日"), 0) shouldBe lines[1]
         lines.cueAt(sentence, sentence.indexOf("今日"), 1) shouldBe lines[0]
         lines.cueAt("今日は、雨です。", 4, 0) shouldBe null
+        lines.cueAt(sentence, sentence.indexOf("明日")) shouldBe lines[1]
+        lines.cueAt("未収録", 0) shouldBe null
         lines.cueAt(sentence, -1, 0) shouldBe null
     }
 
     @Test
     fun `repeated dialogue resolves near playback but ambiguous fragments do not supply audio`() {
         val lines = List(3) { SrtLine(it, it * 1000L, (it + 1) * 1000L, "「何？」") }
+        lines.cueAt("何？", 0) shouldBe null
         lines.cueAt("何？", 0, 2) shouldBe lines[2]
         lines.cueAt("何、何だって？", 2, 0) shouldBe null
     }

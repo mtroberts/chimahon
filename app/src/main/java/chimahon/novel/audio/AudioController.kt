@@ -24,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.library.service.AutomaticListening
@@ -616,6 +617,32 @@ class AudioController(
     }
 
     // ---------------------------------------------------------------- anki
+
+    private val exportSubtitleLock = Mutex()
+    private var exportSubtitles: Pair<String, List<SrtLine>>? = null
+
+    internal fun linkedSentenceAudio(sentence: String, offset: Int): LazyAnkiSentenceAudioProvider? {
+        val linked = state.takeIf { restored }
+        if (linked != null && !hasFiles) return null
+        val loadedCues = readingLines.takeIf { ready && linked != null }
+        return LazyAnkiSentenceAudioProvider {
+            val files = linked ?: run {
+                restoreJob.join()
+                state
+            }
+            val recording = files.audioUri ?: return@LazyAnkiSentenceAudioProvider null
+            val subtitles = files.srtUri ?: return@LazyAnkiSentenceAudioProvider null
+            withContext(Dispatchers.IO) {
+                val cues = loadedCues ?: exportSubtitleLock.withLock {
+                    exportSubtitles?.takeIf { it.first == subtitles }?.second ?: run {
+                        SrtParser.parse(readText(Uri.parse(subtitles))).also { exportSubtitles = subtitles to it }
+                    }
+                }
+                val cue = cues.cueAt(sentence, offset) ?: return@withContext null
+                novelSentenceAudioProvider(context, Uri.parse(recording), cue).prepare()
+            }
+        }
+    }
 
     /** Cuts the audio of [line] (with a little padding) for the Anki sentence-audio field. */
     fun sentenceAudioProvider(line: SrtLine): LazyAnkiSentenceAudioProvider? {

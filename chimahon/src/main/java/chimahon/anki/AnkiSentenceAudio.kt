@@ -84,7 +84,8 @@ sealed interface AnkiSentenceAudioPreparation {
 }
 
 fun interface LazyAnkiSentenceAudioProvider {
-    suspend fun prepare(): AnkiSentenceAudioPreparation
+    /** Null when this lookup has no corresponding audio. */
+    suspend fun prepare(): AnkiSentenceAudioPreparation?
 }
 
 data class AnkiMediaRequest(
