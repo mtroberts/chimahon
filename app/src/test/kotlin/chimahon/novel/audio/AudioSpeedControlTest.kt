@@ -12,9 +12,9 @@ class AudioSpeedControlTest {
     }
 
     @Test
-    fun `restored presets respect the limit regardless of storage order`() {
+    fun `an extra preset saved by Make default remains visible`() {
         val saved = (55..120 step 5).reversed().map { it.toString() }.toSet()
 
-        speedPresetPercents(saved) shouldBe (55..115 step 5).toList()
+        speedPresetPercents(saved) shouldBe (55..120 step 5).toList()
     }
 }

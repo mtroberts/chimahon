@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -21,6 +20,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -45,13 +45,12 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import kotlin.math.roundToInt
 
-private const val MAX_SPEED_PRESETS = 13
+private const val MANUAL_PRESET_LIMIT = 13
 
 internal fun speedPresetPercents(saved: Set<String>): List<Int> = saved
     .mapNotNull { entry -> entry.toIntOrNull()?.takeIf { it.toString() == entry } }
     .filter { it in 50..300 }
     .sorted()
-    .take(MAX_SPEED_PRESETS)
 
 private fun speedLabel(percent: Int) = "${(percent / 100f).toString().removeSuffix(".0")}×"
 
@@ -64,32 +63,24 @@ internal fun AudioSpeedControl(speed: Float, onChange: (Float) -> Unit, modifier
     val choices = remember(saved) { speedPresetPercents(saved) }
     val percent = (speed * 100).roundToInt()
     var pendingRemoval by remember(percent, saved) { mutableStateOf<Int?>(null) }
-    val hint = "Hold the current speed to make it the default."
     fun notify(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 
     fun makeDefault() {
+        if (percent !in choices) presets += percent.toString()
         preferences.audioDefaultSpeed().set(speed)
         notify("Default audio speed: ${speedLabel(percent)}")
     }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(modifier = Modifier.width(168.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = { onChange((percent - 5).coerceAtLeast(50) / 100f) },
                 enabled = percent > 50,
-                modifier = Modifier.weight(1f),
             ) {
                 Icon(Icons.Default.Remove, contentDescription = "Decrease speed", modifier = Modifier.size(16.dp))
             }
             Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .combinedClickable(
-                        role = Role.Button,
-                        onClick = { notify(hint) },
-                        onLongClickLabel = "Make default audio speed",
-                        onLongClick = ::makeDefault,
-                    ),
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(speedLabel(percent), style = MaterialTheme.typography.labelLarge)
@@ -97,10 +88,10 @@ internal fun AudioSpeedControl(speed: Float, onChange: (Float) -> Unit, modifier
             IconButton(
                 onClick = { onChange((percent + 5).coerceAtMost(300) / 100f) },
                 enabled = percent < 300,
-                modifier = Modifier.weight(1f),
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Increase speed", modifier = Modifier.size(16.dp))
             }
+            OutlinedButton(onClick = ::makeDefault) { Text("Make default") }
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -117,18 +108,12 @@ internal fun AudioSpeedControl(speed: Float, onChange: (Float) -> Unit, modifier
                             pendingRemoval = null
                             if (removing) presets -= choice.toString() else onChange(choice / 100f)
                         },
-                        onLongClickLabel = when {
-                            active -> "Make default audio speed"
-                            removing -> "Cancel removal"
-                            else -> "Mark preset for removal"
-                        },
-                        onLongClick = {
-                            if (active) makeDefault() else pendingRemoval = choice.takeUnless { removing }
-                        },
+                        onLongClickLabel = if (removing) "Cancel removal" else "Mark preset for removal",
+                        onLongClick = { pendingRemoval = choice.takeUnless { removing } },
                     )
                 }
             }
-            if (percent !in choices && choices.size < MAX_SPEED_PRESETS) {
+            if (percent !in choices && choices.size < MANUAL_PRESET_LIMIT) {
                 val save = {
                     presets += percent.toString()
                     notify("Saved ${speedLabel(percent)} preset")
@@ -143,11 +128,8 @@ internal fun AudioSpeedControl(speed: Float, onChange: (Float) -> Unit, modifier
             }
         }
         Text(
-            when {
-                pendingRemoval != null -> "Tap Remove to confirm, or hold it again to cancel."
-                choices.size >= MAX_SPEED_PRESETS -> "Hold another speed to remove a preset. $hint"
-                else -> "$hint Hold another speed to remove it."
-            },
+            if (pendingRemoval != null) "Tap Remove to confirm, or hold it again to cancel."
+            else "Hold a preset to remove it.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
