@@ -19,8 +19,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.outlined.AudioFile
-import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,10 +45,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import chimahon.novel.ui.reader.ReaderFileActions
 import chimahon.novel.ui.reader.ReaderSettingsChoice
 import chimahon.novel.ui.reader.ReaderSettingsDisclosure
 import chimahon.novel.ui.reader.ReaderSettingsSheet
-import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.tachiyomi.ui.player.getFileName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -126,28 +124,23 @@ private fun SetupPane(controller: AudioController, onDismiss: () -> Unit) {
     val files = controller.draft ?: controller.state
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TextPreferenceWidget(
-            title = "Choose audio",
-            subtitle = files.audioName,
-            icon = Icons.Outlined.AudioFile,
-            onLongClickLabel = "Remove audio",
-            onLongClick = if (files.audioUri != null) ({ controller.removeFile(false) }) else null,
-            onPreferenceClick = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
+        files.audioName?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        ReaderFileActions(
+            chooseLabel = "Choose audio",
+            onChoose = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
+            removeLabel = "Remove audio",
+            onRemove = if (files.audioUri != null) ({ controller.removeFile(false) }) else null,
         )
-        TextPreferenceWidget(
-            title = "Choose SRT",
-            subtitle = files.srtName,
-            icon = Icons.Outlined.Subtitles,
-            onLongClickLabel = "Remove SRT",
-            onLongClick = if (files.srtUri != null) ({ controller.removeFile(true) }) else null,
-            onPreferenceClick = { srtPicker.launch(arrayOf("*/*")) },
+        files.srtName?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        ReaderFileActions(
+            chooseLabel = "Choose SRT",
+            onChoose = { srtPicker.launch(arrayOf("*/*")) },
+            removeLabel = "Remove SRT",
+            onRemove = if (files.srtUri != null) ({ controller.removeFile(true) }) else null,
         )
-        if (files.audioUri != null || files.srtUri != null) {
-            Text("Hold a selected file to remove it.", style = MaterialTheme.typography.bodySmall)
-        }
         controller.error?.let {
             Text(
                 it,

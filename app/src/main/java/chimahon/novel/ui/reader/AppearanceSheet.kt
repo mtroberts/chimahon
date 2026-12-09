@@ -97,6 +97,34 @@ internal fun ReaderSettingsChoice(
     }
 }
 
+@Composable
+internal fun ReaderFileActions(
+    chooseLabel: String,
+    onChoose: () -> Unit,
+    removeLabel: String,
+    onRemove: (() -> Unit)?,
+    busy: Boolean = false,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onChoose, modifier = Modifier.weight(1f), enabled = !busy) {
+            if (busy) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            } else {
+                Text(chooseLabel)
+            }
+        }
+        if (onRemove != null) {
+            OutlinedButton(
+                onClick = onRemove,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) {
+                Text(removeLabel)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderSettingsSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
@@ -288,43 +316,17 @@ fun AppearanceSheet(
                     }
                 }
 
-                // Import Font Button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { fontPickerLauncher.launch(arrayOf("application/font-ttf", "application/x-font-ttf", "font/ttf", "application/octet-stream")) },
-                        modifier = Modifier.weight(1f),
-                        enabled = !isImporting,
-                    ) {
-                        if (isImporting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Text("Import Font")
-                        }
-                    }
-
-                    // Delete imported font button
-                    if (importedFonts.contains(viewModel.selectedFont)) {
-                        OutlinedButton(
-                            onClick = {
-                                FontManager.deleteFont(context, viewModel.selectedFont)
-                                importedFonts = FontManager.getImportedFonts(context)
-                                viewModel.updateSelectedFont(FontManager.defaultFonts.first())
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error,
-                            ),
-                        ) {
-                            Text("Delete Font")
-                        }
-                    }
-                }
+                ReaderFileActions(
+                    chooseLabel = "Import Font",
+                    onChoose = { fontPickerLauncher.launch(arrayOf("application/font-ttf", "application/x-font-ttf", "font/ttf", "application/octet-stream")) },
+                    busy = isImporting,
+                    removeLabel = "Delete Font",
+                    onRemove = if (viewModel.selectedFont in importedFonts) ({
+                        FontManager.deleteFont(context, viewModel.selectedFont)
+                        importedFonts = FontManager.getImportedFonts(context)
+                        viewModel.updateSelectedFont(FontManager.defaultFonts.first())
+                    }) else null,
+                )
 
                 // Font Size
                 Column {
