@@ -80,6 +80,7 @@ sealed class Preference {
         data class ListPreference<T>(
             val preference: PreferenceData<T>,
             val entries: ImmutableMap<T, String>,
+            val disabledEntries: Set<T> = emptySet(),
             override val title: String,
             override val subtitle: String? = "%s",
             val subtitleProvider: @Composable (value: T, entries: ImmutableMap<T, String>) -> String? =
@@ -155,6 +156,7 @@ sealed class Preference {
         data class EditTextInfoPreference(
             val preference: PreferenceData<String>,
             val dialogSubtitle: String?,
+            val password: Boolean = false,
             val validate: (String) -> Boolean = { true },
             val errorMessage: @Composable ((String) -> String)? = null,
             override val title: String,

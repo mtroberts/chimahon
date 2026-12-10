@@ -30,6 +30,10 @@ import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOcrSource
 import kotlinx.collections.immutable.persistentListOf
+import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import eu.kanade.tachiyomi.ui.dictionary.DictionaryPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.TextButton
@@ -189,9 +193,11 @@ private fun OcrSourceAction(
                 expanded = sourceMenuExpanded,
                 onDismissRequest = { sourceMenuExpanded = false },
             ) {
+                val endpoint by Injekt.get<DictionaryPreferences>().mekuruEndpoint().collectAsState()
                 ReaderOcrSource.availableSources(BuildConfig.HAS_LOCAL_OCR, mokuroAvailable).forEach { source ->
                     DropdownMenuItem(
                         text = { Text(source.displayName()) },
+                        enabled = source != ReaderOcrSource.MEKURU || endpoint.isNotBlank(),
                         onClick = {
                             sourceMenuExpanded = false
                             onSelectSource(source)
@@ -216,6 +222,7 @@ private fun ReaderOcrSource.displayName(): String {
     return stringResource(
         when (this) {
             ReaderOcrSource.AUTOMATIC -> KMR.strings.ocr_source_automatic
+            ReaderOcrSource.MEKURU -> KMR.strings.ocr_source_mekuru
             ReaderOcrSource.MOKURO -> KMR.strings.ocr_source_mokuro
             ReaderOcrSource.GOOGLE_LENS -> KMR.strings.ocr_source_google_lens
             ReaderOcrSource.LOCAL -> KMR.strings.ocr_source_local

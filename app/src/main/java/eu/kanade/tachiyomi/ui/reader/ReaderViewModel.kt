@@ -576,7 +576,9 @@ class ReaderViewModel @JvmOverloads constructor(
                     mutableState.update {
                         it.copy(
                             manga = manga,
-                            ocrSource = readerPreferences.ocrSource(manga.id).get(),
+                            ocrSource = readerPreferences.ocrSource(manga.id).get().takeUnless {
+                                it == ReaderOcrSource.MEKURU && dictionaryPreferences.mekuruEndpoint().get().isBlank()
+                            } ?: ReaderOcrSource.AUTOMATIC,
                             // SY -->
                             meta = metadata,
                             mergedManga = mergedManga,
@@ -1978,7 +1980,7 @@ class ReaderViewModel @JvmOverloads constructor(
                 val bridge = Injekt.get<PaddleOcrBridge>()
                 check(models.isPaddleDownloaded && bridge.isAvailable && bridge.init()) { "Paddle OCR is not ready" }
             }
-            OcrEngineType.CLOUD -> Unit
+            OcrEngineType.CLOUD, OcrEngineType.MEKURU -> Unit
         }
         val language = chimahon.ocr.OcrLanguage.entries.find {
             it.bcp47.equals(profile.languageCode, ignoreCase = true)

@@ -275,6 +275,7 @@
     <string name="pref_dict_profile_language">Language</string>
     <string name="ocr_source_automatic">Automatic</string>
     <string name="ocr_source_mokuro">Mokuro</string>
+    <string name="ocr_source_mekuru">Mekuru server</string>
     <string name="ocr_source_google_lens">Google Lens</string>
     <string name="ocr_source_local">Local</string>
     <string name="ocr_source_paddle">Paddle OCR</string>

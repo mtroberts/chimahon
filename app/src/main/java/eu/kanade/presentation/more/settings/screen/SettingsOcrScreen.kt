@@ -84,6 +84,8 @@ object SettingsOcrScreen : SearchableSettings {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
 
+        val endpointPref = dictionaryPreferences.mekuruEndpoint()
+        val endpoint by endpointPref.collectAsState()
         val ocrEnginePref = dictionaryPreferences.ocrEngine()
         val ocrEngine by ocrEnginePref.collectAsState()
 
@@ -149,6 +151,7 @@ object SettingsOcrScreen : SearchableSettings {
                         preference = ocrEnginePref,
                         entries = persistentListOf(
                             "cloud" to "Cloud (Google Lens)",
+                            "mekuru" to "Mekuru server",
                             *if (eu.kanade.tachiyomi.BuildConfig.HAS_LOCAL_OCR) {
                                 arrayOf(
                                     "local" to "Local (On-Device)",
@@ -159,6 +162,7 @@ object SettingsOcrScreen : SearchableSettings {
                             },
                         ).associate { it.first to it.second }.toPersistentMap(),
                         title = "OCR Engine",
+                        disabledEntries = if (endpoint.isBlank()) setOf("mekuru") else emptySet(),
                         onValueChanged = { value ->
                             if (value == "local") {
                                 Injekt.get<ModelDownloader>().triggerDownload()
@@ -180,6 +184,29 @@ object SettingsOcrScreen : SearchableSettings {
                 ),
             ),
 
+            Preference.PreferenceGroup(
+                title = "Cloud models",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.EditTextInfoPreference(
+                        preference = endpointPref,
+                        title = "Mekuru server URL",
+                        dialogSubtitle = "Base URL of your Japanese manga OCR server",
+                        validate = { it.isBlank() || eu.kanade.tachiyomi.data.ocr.mekuruOcrUrl(it) != null },
+                        onValueChanged = {
+                            if (it.isBlank() && ocrEnginePref.get() == "mekuru") ocrEnginePref.set("cloud")
+                            if (endpoint.isNotBlank() && endpoint.trim() != it.trim()) dictionaryPreferences.mekuruToken().delete()
+                            true
+                        },
+                    ),
+                    Preference.PreferenceItem.EditTextInfoPreference(
+                        preference = dictionaryPreferences.mekuruToken(),
+                        title = "Mekuru bearer key",
+                        subtitle = null,
+                        dialogSubtitle = null,
+                        password = true,
+                    ),
+                ),
+            ),
             getOcrModelsGroup(),
 
             // 2. OCR Boxes

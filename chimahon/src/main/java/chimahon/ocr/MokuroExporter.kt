@@ -86,7 +86,7 @@ object MokuroExporter {
             MokuroBlock(
                 box = listOf(x1, y1, x2, y2),
                 vertical = block.vertical,
-                fontSize = avgThickness.roundToInt().coerceIn(8, 120),
+                fontSize = avgThickness.roundToInt().coerceIn(8, 120).toFloat(),
                 lines = pairs.map { it.first },
                 linesCoords = linesCoords,
             )
