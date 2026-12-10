@@ -154,7 +154,7 @@ object SettingsOcrScreen : SearchableSettings {
                             "mekuru" to "Mekuru server",
                             *if (eu.kanade.tachiyomi.BuildConfig.HAS_LOCAL_OCR) {
                                 arrayOf(
-                                    "local" to "Local (On-Device)",
+                                    "local" to "Chrome AI (On-Device)",
                                     "paddle" to "Paddle OCR (On-Device)",
                                 )
                             } else {
