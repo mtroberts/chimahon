@@ -15,6 +15,7 @@ import java.io.ByteArrayOutputStream
 
 enum class OcrEngineType {
     CLOUD,
+    MEKURU,
     LOCAL,
     PADDLE,
     ;
@@ -22,6 +23,7 @@ enum class OcrEngineType {
     companion object {
         fun fromPreference(value: String): OcrEngineType {
             return when (value) {
+                "mekuru" -> MEKURU
                 "local" -> LOCAL
                 "paddle" -> PADDLE
                 else -> CLOUD
@@ -37,6 +39,16 @@ suspend fun recognizePage(
 ): List<OcrResult> {
     val dictPrefs = Injekt.get<eu.kanade.tachiyomi.ui.dictionary.DictionaryPreferences>()
     val resolvedEngineType = engineType ?: OcrEngineType.fromPreference(dictPrefs.ocrEngine().get())
+
+    if (resolvedEngineType == OcrEngineType.MEKURU) {
+        return processImageWithChunks(bytes, language) { chunk ->
+            try {
+                recognizeMekuruChunk(chunk.bitmap, language, dictPrefs)
+            } finally {
+                chunk.bitmap.recycle()
+            }
+        }
+    }
 
     if (resolvedEngineType == OcrEngineType.LOCAL) {
         val localOcrBridge = Injekt.get<LocalOcrBridge>()
@@ -113,6 +125,16 @@ suspend fun recognizePage(
     val dictPrefs = Injekt.get<eu.kanade.tachiyomi.ui.dictionary.DictionaryPreferences>()
     val resolvedEngineType = engineType ?: OcrEngineType.fromPreference(dictPrefs.ocrEngine().get())
 
+    if (resolvedEngineType == OcrEngineType.MEKURU) {
+        return processImageWithChunks(bitmap, language) { chunk ->
+            try {
+                recognizeMekuruChunk(chunk.bitmap, language, dictPrefs)
+            } finally {
+                if (chunk.bitmap !== bitmap) chunk.bitmap.recycle()
+            }
+        }
+    }
+
     if (resolvedEngineType == OcrEngineType.LOCAL) {
         val localOcrBridge = Injekt.get<LocalOcrBridge>()
         val modelDownloader = Injekt.get<ModelDownloader>()
@@ -180,7 +202,7 @@ suspend fun recognizePage(
     return debugResult.mergedResults
 }
 
-private fun Bitmap.toJpegBytes(quality: Int): ByteArray {
+internal fun Bitmap.toJpegBytes(quality: Int): ByteArray {
     return ByteArrayOutputStream().use { out ->
         compress(Bitmap.CompressFormat.JPEG, quality, out)
         out.toByteArray()
