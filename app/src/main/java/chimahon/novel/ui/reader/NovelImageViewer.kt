@@ -123,6 +123,7 @@ fun NovelImageViewer(
     onOcrLookupRequested: (ReaderLookup) -> Unit = {},
     isPopupActive: Boolean = false,
     onDismissPopupRequested: () -> Unit = {},
+    initialMenuPosition: IntOffset? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -130,8 +131,8 @@ fun NovelImageViewer(
     val scope = rememberCoroutineScope()
     var loadState by remember(imageUri) { mutableStateOf(ImageViewerLoadState.Loading) }
     var imageView by remember(imageUri) { mutableStateOf<NovelImageView?>(null) }
-    var menuExpanded by remember { mutableStateOf(false) }
-    var menuPosition by remember { mutableStateOf(IntOffset.Zero) }
+    var menuExpanded by remember(imageUri) { mutableStateOf(initialMenuPosition != null) }
+    var menuPosition by remember(imageUri) { mutableStateOf(initialMenuPosition ?: IntOffset.Zero) }
     var ocrRunning by remember(imageUri) { mutableStateOf(false) }
     BackHandler(onBack = onDismiss)
 
@@ -222,7 +223,7 @@ fun NovelImageViewer(
                     leadingIcon = {
                         Icon(Icons.Outlined.Search, contentDescription = null)
                     },
-                    enabled = !ocrRunning,
+                    enabled = !ocrRunning && loadState == ImageViewerLoadState.Ready,
                     onClick = {
                         menuExpanded = false
                         val view = imageView ?: return@DropdownMenuItem

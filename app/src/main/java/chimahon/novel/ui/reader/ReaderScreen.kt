@@ -94,6 +94,7 @@ internal fun ReaderScreen(
     // The native selection listener is attached when the view is created, before audio restoration.
     val currentListening by rememberUpdatedState(listening)
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
+    var initialImageMenu by remember { mutableStateOf<IntOffset?>(null) }
     var tappedImageUri by remember { mutableStateOf<String?>(null) }
     var selectionAction by remember {
         mutableStateOf<SelectionActionState?>(null)
@@ -408,6 +409,10 @@ internal fun ReaderScreen(
                                 if (showHudNow) onShowHudChanged(false)
                             },
                             onTapTop = { onShowHudChanged(!showHudNow) },
+                            onImageLongPressed = { uri, x, y ->
+                                initialImageMenu = IntOffset(x.toInt(), y.toInt())
+                                tappedImageUri = uri
+                            },
                             onDismissPopupRequested = onDismissPopupRequested,
                         )
                     } else {
@@ -767,7 +772,11 @@ internal fun ReaderScreen(
                 onOcrLookupRequested = onLookupRequested,
                 isPopupActive = isPopupActive,
                 onDismissPopupRequested = onDismissPopupRequested,
-                onDismiss = { tappedImageUri = null },
+                initialMenuPosition = initialImageMenu,
+                onDismiss = {
+                    tappedImageUri = null
+                    initialImageMenu = null
+                },
             )
         }
     }
