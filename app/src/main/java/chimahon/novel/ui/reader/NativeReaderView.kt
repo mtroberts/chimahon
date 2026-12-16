@@ -172,7 +172,8 @@ fun NativeReaderView(
         val chapter = viewModel.index
         LaunchedEffect(find, layout, chapter) {
             if (find != null && session.hasLayout(chapter)) {
-                audio.found(find, session.findAudioLine(find))
+                val match = session.findAudioLine(find)
+                if (session.installedLayout == layout && session.hasLayout(chapter)) audio.found(find, match)
             }
         }
         LaunchedEffect(cue, layout, chapter) {
@@ -181,7 +182,7 @@ fun NativeReaderView(
                 session.clearAudioLine()
             } else if (session.hasLayout(chapter)) {
                 val needsChapter = session.followAudioLine(cue)
-                audio.followed(cue, url, needsChapter)
+                if (session.installedLayout == layout && session.hasLayout(chapter)) audio.followed(cue, url, needsChapter)
             }
         }
     }
@@ -2290,7 +2291,7 @@ private class NativeReaderSession(private val appContext: Context) {
         refreshHighlightVisuals()
         val reveal = request.navigation == ListeningBridge.CueNavigation.REVEAL
         if (match == null) return reveal || (advancing && chapter.lastSource in visible)
-        if (reveal || (advancing && match.at > previous!!.at && !isVisible(match.source))) {
+        if (reveal || (advancing && match.at > previous.at && !isVisible(match.source))) {
             jumpToOffset(loadedSpine, match.source.first)
         }
         return false
