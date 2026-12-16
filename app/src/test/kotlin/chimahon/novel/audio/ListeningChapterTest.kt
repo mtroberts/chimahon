@@ -31,7 +31,8 @@ class ListeningChapterTest {
     @Test
     fun `word boundaries survive inline layout and matching ignores punctuation`() {
         val chapter = chapter("theatre", "the stage", "𠮷野。")
-        chapter.find(listOf("the", "atre"), 0, 32..38, false) shouldBe null
+        chapter.find(listOf("the"), 0, 32..38, false) shouldBe null
+        chapter.find(listOf("atre"), 0, 32..38, false) shouldBe null
         chapter.find(listOf("the"), 0, 46..48, false)?.source shouldBe 47..49
         chapter.locate(1, "「𠮷野」", "", "", null, false)?.source shouldBe 64..70
     }

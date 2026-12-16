@@ -1384,14 +1384,21 @@ Java_chimahon_nativeepub_NativeEpub_selectionLookup(JNIEnv* env, jclass, jlong h
     }
     // Expand to sentence delimiters (bounded, matching the old 240 limit).
     const std::size_t limit = 240;
-    while (s_begin > 0 && s_end - s_begin < limit && !boundary(joined, s_begin - 1)) --s_begin;
-    while (s_end < joined.size() && s_end - s_begin < limit && !boundary(joined, s_end)) ++s_end;
-    if (s_end < joined.size()) ++s_end;  // keep the sentence mark (single byte marks only below)
+    while (s_begin > 0 && s_end - s_begin < limit) {
+      auto prev = s_begin - 1;
+      while (prev > 0 && (static_cast<unsigned char>(joined[prev]) & 0xc0) == 0x80) --prev;
+      if (boundary(joined, prev)) break;
+      s_begin = prev;
+    }
+    while (s_end < joined.size() && s_end - s_begin < limit) {
+      const bool stop = boundary(joined, s_end);
+      std::size_t length;
+      epub::decode_utf8_at(joined, s_end, length);
+      s_end += length;
+      if (stop) break;
+    }
     while (s_begin < s_end && joined[s_begin] == ' ') ++s_begin;
     while (s_end > s_begin && joined[s_end - 1] == ' ') --s_end;
-    // Snap mid-character cuts (marks above are multi-byte for CJK).
-    while (s_begin < s_end && (static_cast<unsigned char>(joined[s_begin]) & 0xc0) == 0x80) ++s_begin;
-    while (s_end > s_begin && (static_cast<unsigned char>(joined[s_end - 1]) & 0xc0) == 0x80) --s_end;
 
     std::string word;
     {

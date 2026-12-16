@@ -91,6 +91,8 @@ internal fun ReaderScreen(
     var focusMode by remember { mutableStateOf(false) }
     // Live value for captured callbacks.
     val showHudNow by rememberUpdatedState(showHud)
+    // The native selection listener is attached when the view is created, before audio restoration.
+    val currentListening by rememberUpdatedState(listening)
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
     var tappedImageUri by remember { mutableStateOf<String?>(null) }
     var selectionAction by remember {
@@ -435,7 +437,7 @@ internal fun ReaderScreen(
                             onTextSelected = { word, sentence, sentenceOffset, x, y, w, h ->
                                 selectionAction = null
                                 val lookup = ReaderLookup(word, sentence, sentenceOffset, x, y, w, h, fromReader = true)
-                                onLookupRequested(listening?.withAudio(lookup) ?: lookup)
+                                onLookupRequested(currentListening?.withAudio(lookup) ?: lookup)
                             },
                             onSelectionActionsRequested = { begin, end, text, x, y, w, h ->
                                 selectionAction = SelectionActionState(begin, end, text, x, y, w, h)
