@@ -1,4 +1,4 @@
-package chimahon.novel.ui.reader
+﻿package chimahon.novel.ui.reader
 
 import android.graphics.Bitmap
 import android.util.Log
@@ -7,6 +7,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.*
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.*
@@ -22,6 +24,7 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import chimahon.novel.audio.BookListening
 import chimahon.novel.data.BookImporter
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.Statistics
@@ -34,11 +37,13 @@ import chimahon.novel.sync.ttu.TtuBookRef
 import chimahon.novel.sync.ttu.TtuSyncManager
 import chimahon.ocr.OcrLanguage
 import chimahon.ocr.OcrResult
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -49,11 +54,21 @@ private sealed interface ReaderLoadState {
 }
 
 enum class ActiveSheet {
-    Appearance, Chapters, Statistics
+    Appearance, Chapters, Statistics, Highlights, Search
 }
 
+private data class SelectionActionState(
+    val begin: Int,
+    val end: Int,
+    val text: String,
+    val anchorX: Float,
+    val anchorY: Float,
+    val anchorW: Float,
+    val anchorH: Float,
+)
+
 @Composable
-fun ReaderScreen(
+internal fun ReaderScreen(
     book: BookMetadata,
     novelId: Long? = null,
     chapterIndex: Int? = null,
@@ -61,22 +76,31 @@ fun ReaderScreen(
     showHud: Boolean = false,
     onShowHudChanged: (Boolean) -> Unit = {},
     onThemeChanged: (backgroundColor: Int) -> Unit = {},
-    onLookupRequested: (String, String, Float, Float, Float, Float) -> Unit = { _, _, _, _, _, _ -> },
+    onLookupRequested: (ReaderLookup) -> Unit = {},
     onSentenceReady: (sentence: String) -> Unit = {},
     onDismissPopupRequested: () -> Unit = {},
     isPopupActive: Boolean = false,
     onViewModelReady: (ReaderViewModel?) -> Unit = {},
     additionalSettings: @Composable ColumnScope.() -> Unit = {},
     settingsNamespace: String? = null,
-    onSelectionRectsReceived: ((String) -> Unit)? = null,
     recognizeImage: suspend (Bitmap, OcrLanguage) -> List<OcrResult> = { _, _ -> emptyList() },
-    onImageOcrLookupRequested: (String, String, Int, Float, Float, Float, Float, Boolean, Bitmap) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    listening: BookListening? = null,
 ) {
     val context = LocalContext.current
 
     var focusMode by remember { mutableStateOf(false) }
+    // Live value for captured callbacks.
+    val showHudNow by rememberUpdatedState(showHud)
+    // The native selection listener is attached when the view is created, before audio restoration.
+    val currentListening by rememberUpdatedState(listening)
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
+    var initialImageMenu by remember { mutableStateOf<IntOffset?>(null) }
     var tappedImageUri by remember { mutableStateOf<String?>(null) }
+    var selectionAction by remember {
+        mutableStateOf<SelectionActionState?>(null)
+    }
+    var rootPosInWindow by remember { mutableStateOf(Offset.Zero) }
+    var showSearch by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val settings = remember(settingsNamespace) { chimahon.novel.data.NovelReaderSettings(context, settingsNamespace) }
 
@@ -282,26 +306,13 @@ fun ReaderScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
+            .onGloballyPositioned { rootPosInWindow = it.positionInWindow() }
             .background(bgColor)
     ) {
         Log.d("ReaderScreen", "BoxWithConstraints: maxHeight=$maxHeight, maxWidth=$maxWidth")
 
-        // Capture initial height once, then use requiredHeight to override parent constraints
-        var webViewHeightDp by remember { mutableStateOf<Dp?>(null) }
-        val density = LocalDensity.current
-
-        val heightModifier = if (webViewHeightDp != null) {
-            Modifier.requiredHeight(webViewHeightDp!!)
-        } else {
-            Modifier
-                .fillMaxSize()
-                .onSizeChanged { size ->
-                    if (webViewHeightDp == null && size.height > 0) {
-                        webViewHeightDp = with(density) { size.height.toDp() }
-                        Log.d("ReaderScreen", "Captured fixed height: $webViewHeightDp")
-                    }
-                }
-        }
+        // The native reader sizes itself from the viewport; no fixed-height
+        // capture is needed (that hack existed to stop the WebView resizing).
 
         ReaderThemedArea(currentSettings) {
             when (val state = loadState) {
@@ -338,48 +349,122 @@ fun ReaderScreen(
 
                     LaunchedEffect(isPopupActive) {
                         if (!isPopupActive) {
-                            viewModel.bridge.send(WebViewCommand.ClearSelection)
+                            viewModel.bridge.send(ReaderCommand.ClearSelection)
                         }
                     }
 
-                    val tapZonePx = with(density) { 64.dp.toPx() }.toInt()
-
                     val einkRefreshHost = remember { EinkRefreshHost() }
 
-                    // Single WebView handles all chapters
-                    ReaderWebView(
-                        modifier = Modifier.fillMaxWidth().then(heightModifier),
-                        bridge = viewModel.bridge,
-                        continuousMode = viewModel.continuousMode,
-                        isImageOnly = viewModel.isCurrentChapterImageOnly,
-                        readerSettings = viewModel.getReaderSettings(context),
-                        focusMode = focusMode,
-                        onNextChapter = {
-                            viewModel.onChapterEdge(NovelTurnDirection.NEXT)
-                        },
-                        onPreviousChapter = {
-                            viewModel.onChapterEdge(NovelTurnDirection.PREV)
-                        },
-                        onProgressChanged = { viewModel.saveBookmark(it) },
-                        onLoadFailed = { },
-                        onTap = { if (focusMode) focusMode = false },
-                        onTapTop = { onShowHudChanged(!showHud) },
-                        onTapBottom = { onShowHudChanged(!showHud) },
-                        swipeThreshold = chapterSwipeDistance,
-                        tapZonePx = tapZonePx,
-                        isPopupActive = isPopupActive,
-                        onDismissPopupRequested = onDismissPopupRequested,
-                        onTextSelected = { word, sentence, x, y, w, h -> onLookupRequested(word, sentence, x, y, w, h) },
-                        onSentenceReady = onSentenceReady,
-                        onInternalLinkClicked = { viewModel.jumpToUrl(it) },
-                        onSelectionRectsReceived = onSelectionRectsReceived,
-                        onPageTurned = {
-                            viewModel.onPageTurned()
-                            if (viewModel.einkRefreshOnPageTurn) einkRefreshHost.trigger()
-                        },
-                        onScrollMoved = { if (viewModel.einkRefreshOnScroll) einkRefreshHost.triggerScroll() },
-                        onImageTapped = { uri -> tappedImageUri = uri },
-                    )
+                    // The novel reader is native-only: text chapters render
+                    // through NativeReaderView (paginated or continuous);
+                    // image-only chapters show their page image. There is no
+                    // WebView fallback anymore.
+                    if (viewModel.isCurrentChapterImageOnly) {
+                        val audioBridge = viewModel.bridge.listening
+                        val url = viewModel.bridge.chapterUrl
+                        LaunchedEffect(audioBridge.find, audioBridge.cue, url) {
+                            audioBridge.find?.let { audioBridge.found(it, null) }
+                            audioBridge.cue?.let {
+                                if (it.targetUrl == null || it.targetUrl == url) {
+                                    audioBridge.followed(it, url, it.navigation == chimahon.novel.audio.ListeningBridge.CueNavigation.REVEAL)
+                                }
+                            }
+                        }
+                        // Drain hardware/volume paginate commands on image-only chapters
+                        // so volume/DPAD keys still turn chapters and never queue stale commands.
+                        LaunchedEffect(viewModel.bridge) {
+                            while (true) {
+                                if (viewModel.bridge.pendingCommands.isEmpty()) {
+                                    viewModel.bridge.awaitCommandSignal()
+                                    continue
+                                }
+                                val pending = viewModel.bridge.pendingCommands.toList()
+                                for (cmd in pending) {
+                                    if (cmd is ReaderCommand.Paginate) {
+                                        viewModel.bridge.pendingCommands.remove(cmd)
+                                        viewModel.onChapterEdge(
+                                            if (cmd.forward) NovelTurnDirection.NEXT else NovelTurnDirection.PREV,
+                                        )
+                                    }
+                                }
+                                viewModel.bridge.awaitCommandSignal()
+                            }
+                        }
+                        NativeImageChapterView(
+                            modifier = Modifier.fillMaxWidth(),
+                            imageUrl = viewModel.currentImageUrl,
+                            backgroundColor = viewModel.getReaderSettings(context).backgroundColor,
+                            verticalWriting = viewModel.verticalWriting,
+                            swipeThresholdPx = chapterSwipeDistance,
+                            tapZonePercent = viewModel.tapZonePercent,
+                            isPopupActive = isPopupActive,
+                            onNextChapter = {
+                                viewModel.onChapterEdge(NovelTurnDirection.NEXT)
+                            },
+                            onPreviousChapter = {
+                                viewModel.onChapterEdge(NovelTurnDirection.PREV)
+                            },
+                            onTap = {
+                                if (focusMode) focusMode = false
+                                if (showHudNow) onShowHudChanged(false)
+                            },
+                            onTapTop = { onShowHudChanged(!showHudNow) },
+                            onImageLongPressed = { uri, x, y ->
+                                initialImageMenu = IntOffset(x.toInt(), y.toInt())
+                                tappedImageUri = uri
+                            },
+                            onDismissPopupRequested = onDismissPopupRequested,
+                        )
+                    } else {
+                        val eInkMode by remember { Injekt.get<ReaderPreferences>().eInkMode() }.collectAsState()
+                        NativeReaderView(
+                            modifier = Modifier.fillMaxWidth(),
+                            bridge = viewModel.bridge,
+                            viewModel = viewModel,
+                            readerSettings = currentSettings.copy(eInkMode = eInkMode),
+                            onNextChapter = {
+                                viewModel.onChapterEdge(NovelTurnDirection.NEXT)
+                            },
+                            onPreviousChapter = {
+                                viewModel.onChapterEdge(NovelTurnDirection.PREV)
+                            },
+                            onProgressChanged = { viewModel.saveBookmark(it) },
+                            onTap = {
+                                if (focusMode) focusMode = false
+                                if (showHudNow) onShowHudChanged(false)
+                            },
+                            onTapTop = { onShowHudChanged(!showHudNow) },
+                            onTapBottom = { onShowHudChanged(!showHudNow) },
+                            swipeThresholdPx = chapterSwipeDistance,
+                            tapZonePercent = viewModel.tapZonePercent,
+                            isPopupActive = isPopupActive,
+                            hudVisible = showHud,
+                            onTextSelected = { word, sentence, sentenceOffset, x, y, w, h ->
+                                selectionAction = null
+                                val lookup = ReaderLookup(word, sentence, sentenceOffset, x, y, w, h, fromReader = true)
+                                onLookupRequested(currentListening?.withAudio(lookup) ?: lookup)
+                            },
+                            onSelectionActionsRequested = { begin, end, text, x, y, w, h ->
+                                selectionAction = SelectionActionState(begin, end, text, x, y, w, h)
+                            },
+                            onSelectionCleared = { selectionAction = null },
+                            onSentenceReady = onSentenceReady,
+                            onDismissPopupRequested = onDismissPopupRequested,
+                            onInternalLinkClicked = { viewModel.jumpToUrl(it) },
+                            onPageTurned = {
+                                selectionAction = null
+                                viewModel.onPageTurned()
+                                if (viewModel.einkRefreshOnPageTurn) einkRefreshHost.trigger()
+                            },
+                            onScrollMoved = {
+                                selectionAction = null
+                                if (viewModel.einkRefreshOnScroll) einkRefreshHost.triggerScroll()
+                            },
+                            onImageTapped = { uri -> tappedImageUri = uri },
+                        )
+                    }
+
+                    listening?.Content(viewModel, showHud)
 
                     if (viewModel.einkRefreshOnPageTurn || viewModel.einkRefreshOnScroll) {
                         EinkRefreshOverlay(
@@ -399,7 +484,7 @@ fun ReaderScreen(
             }
         }
 
-        // Overlays — direct BoxWithConstraints children (BoxScope available)
+        // Overlays â€” direct BoxWithConstraints children (BoxScope available)
         val readyVm = (loadState as? ReaderLoadState.Ready)?.viewModel
 
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -441,50 +526,216 @@ fun ReaderScreen(
                     title = readyVm.document.title().orEmpty(),
                     onBack = onBack,
                     onToggleHud = { onShowHudChanged(false) },
+                    onOpenSearch = { activeSheet = ActiveSheet.Search },
                     backgroundColor = currentSettings.backgroundColor,
                     contentColor = currentSettings.textColor,
-                    modifier = Modifier
-                        .statusBarsPadding()
+                    modifier = Modifier.statusBarsPadding()
                 )
             }
 
             // Bottom HUD
-            AnimatedVisibility(
-                visible = showHud,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                ReaderBottomBar(
-                    focusMode = focusMode,
-                    progressText = "${(readyVm.currentProgress * 100).toInt()}%",
-                    backgroundColor = currentSettings.backgroundColor,
-                    contentColor = currentSettings.textColor,
-                    onToggleHud = { onShowHudChanged(false) },
-                    onToggleFocusMode = { focusMode = true },
-                    onOpenChapters = { activeSheet = ActiveSheet.Chapters },
-                    onOpenAppearance = { activeSheet = ActiveSheet.Appearance },
-                    onOpenStatistics = { activeSheet = ActiveSheet.Statistics },
-                )
+                if (listening?.active == true) {
+                    ReaderThemedArea(currentSettings) { listening.Transport(readyVm) }
+                }
+                AnimatedVisibility(
+                    visible = showHud,
+                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                ) {
+                    ReaderBottomBar(
+                        focusMode = focusMode,
+                        progressText = "${(readyVm.currentProgress * 100).toInt()}%",
+                        backgroundColor = currentSettings.backgroundColor,
+                        contentColor = currentSettings.textColor,
+                        onToggleHud = { onShowHudChanged(false) },
+                        onToggleFocusMode = { focusMode = true },
+                        onOpenChapters = { activeSheet = ActiveSheet.Chapters },
+                        onOpenAppearance = { activeSheet = ActiveSheet.Appearance },
+                        onOpenStatistics = { activeSheet = ActiveSheet.Statistics },
+                        onOpenHighlights = { activeSheet = ActiveSheet.Highlights },
+                        listening = listening,
+                    )
+                }
+            }
+
+            // Floating selection action popup anchored beside the selected text
+            // (matches Android's native text-selection floating toolbar).
+            selectionAction?.let { sel ->
+                val density = LocalDensity.current
+                val containerW = constraints.maxWidth.toFloat()
+                val containerH = constraints.maxHeight.toFloat()
+                val statusTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+                val navBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+                var popupSize by remember { mutableStateOf(IntSize.Zero) }
+
+                val localX = sel.anchorX - rootPosInWindow.x
+                val localY = sel.anchorY - rootPosInWindow.y
+                val edgePadPx = with(density) { 12.dp.toPx() }
+                val gapAbovePx = with(density) { 12.dp.toPx() }
+                val gapBelowPx = with(density) { 38.dp.toPx() }
+                val hudClearancePx = with(density) { 64.dp.toPx() }
+                val topBound = statusTopPx + (if (showHud) hudClearancePx else 0f) + with(density) { 8.dp.toPx() }
+                val bottomBound = (containerH - navBottomPx - (if (showHud) hudClearancePx else 0f) - with(density) { 8.dp.toPx() })
+                    .coerceAtLeast(topBound + 1f)
+
+                val pw = popupSize.width.toFloat()
+                val ph = popupSize.height.toFloat()
+                val (posX, posY) = if (pw > 0f && ph > 0f) {
+                    val isTallVertical = sel.anchorH > sel.anchorW * 2.2f && sel.anchorH > with(density) { 80.dp.toPx() }
+                    val sideGapPx = with(density) { 14.dp.toPx() }
+                    val maxX = (containerW - pw - edgePadPx).coerceAtLeast(edgePadPx)
+                    val maxY = (bottomBound - ph).coerceAtLeast(topBound)
+                    if (isTallVertical) {
+                        val centerY = (localY + sel.anchorH / 2f - ph / 2f).coerceIn(topBound, maxY)
+                        val leftX = localX - sideGapPx - pw
+                        val rightX = localX + sel.anchorW + sideGapPx
+                        when {
+                            leftX >= edgePadPx -> leftX to centerY
+                            rightX <= maxX -> rightX to centerY
+                            else -> {
+                                val cx = (localX + sel.anchorW / 2f - pw / 2f).coerceIn(edgePadPx, maxX)
+                                val aboveY = localY - gapAbovePx - ph
+                                val belowY = localY + sel.anchorH + gapBelowPx
+                                val y = when {
+                                    aboveY >= topBound -> aboveY
+                                    belowY + ph <= bottomBound -> belowY
+                                    else -> topBound
+                                }
+                                cx to y.coerceIn(topBound, maxY)
+                            }
+                        }
+                    } else {
+                        val cx = (localX + sel.anchorW / 2f - pw / 2f).coerceIn(edgePadPx, maxX)
+                        val aboveY = localY - gapAbovePx - ph
+                        val belowY = localY + sel.anchorH + gapBelowPx
+                        val y = when {
+                            aboveY >= topBound -> aboveY
+                            belowY + ph <= bottomBound -> belowY
+                            else -> topBound
+                        }
+                        cx to y.coerceIn(topBound, maxY)
+                    }
+                } else {
+                    0f to 0f
+                }
+
+                val isDarkBg = Color(currentSettings.backgroundColor).luminance() < 0.5f
+                val pillSurface = if (isDarkBg) Color(0xFF2B2B2E) else Color(0xFFFFFFFF)
+                val pillText = if (isDarkBg) Color(0xFFF2F2F7) else Color(0xFF1C1C1E)
+                val pillDivider = pillText.copy(alpha = 0.14f)
+
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = pillSurface,
+                    contentColor = pillText,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, pillText.copy(alpha = 0.12f)),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset { IntOffset(posX.toInt(), posY.toInt()) }
+                        .onSizeChanged { popupSize = it }
+                        .graphicsLayer { alpha = if (popupSize.width > 0) 1f else 0f }
+                        .zIndex(15f),
+                ) {
+                    Row(
+                        modifier = Modifier.height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clickable {
+                                    readyVm.addHighlight(readyVm.index, sel.begin, sel.end, sel.text)
+                                    readyVm.bridge.send(ReaderCommand.ClearSelection)
+                                    selectionAction = null
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Highlight",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = pillText,
+                                maxLines = 1,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight(0.55f)
+                                .background(pillDivider),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clickable {
+                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("text", sel.text))
+                                    readyVm.bridge.send(ReaderCommand.ClearSelection)
+                                    selectionAction = null
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Copy",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = pillText,
+                                maxLines = 1,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight(0.55f)
+                                .background(pillDivider),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clickable {
+                                    readyVm.bridge.send(ReaderCommand.ClearSelection)
+                                    selectionAction = null
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Clear",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = pillText,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // Sheets outside the Box - true overlay that doesn't affect WebView size
+        // Sheets outside the Box - true overlay that doesn't affect reader size
         when (val state = loadState) {
             is ReaderLoadState.Ready -> {
                 val viewModel = state.viewModel
                 // Pause tracking while any sheet is open, resume when dismissed
-                LaunchedEffect(activeSheet) {
-                    viewModel.setTrackingLocked(activeSheet != null)
+                LaunchedEffect(activeSheet, listening?.choosingFiles) {
+                    viewModel.setTrackingLocked(activeSheet != null || listening?.choosingFiles == true)
                 }
                 activeSheet?.let { sheet ->
                     ReaderThemedArea(viewModel.getReaderSettings(context)) {
                         when (sheet) {
-                            ActiveSheet.Appearance -> AppearanceSheet(viewModel, additionalSettings) { activeSheet = null }
+                            ActiveSheet.Appearance -> AppearanceSheet(
+                                viewModel = viewModel,
+                                additionalSettings = additionalSettings,
+                                leadingSettings = { listening?.Settings { activeSheet = null } },
+                                onDismiss = { activeSheet = null },
+                            )
                             ActiveSheet.Chapters -> ChapterListSheet(viewModel) { activeSheet = null }
                             ActiveSheet.Statistics -> StatisticsSheet(viewModel) { activeSheet = null }
+                            ActiveSheet.Highlights -> HighlightsSheet(viewModel) { activeSheet = null }
+                            ActiveSheet.Search -> SearchSheet(viewModel) { activeSheet = null }
                         }
                     }
                 }
@@ -518,10 +769,14 @@ fun ReaderScreen(
                         book.lang?.startsWith("${it.bcp47}-", ignoreCase = true) == true
                 } ?: OcrLanguage.JAPANESE,
                 recognizeImage = recognizeImage,
-                onOcrLookupRequested = onImageOcrLookupRequested,
+                onOcrLookupRequested = onLookupRequested,
                 isPopupActive = isPopupActive,
                 onDismissPopupRequested = onDismissPopupRequested,
-                onDismiss = { tappedImageUri = null },
+                initialMenuPosition = initialImageMenu,
+                onDismiss = {
+                    tappedImageUri = null
+                    initialImageMenu = null
+                },
             )
         }
     }
@@ -533,6 +788,7 @@ private fun ReaderTopBar(
     title: String,
     onBack: () -> Unit,
     onToggleHud: () -> Unit,
+    onOpenSearch: () -> Unit = {},
     backgroundColor: Int,
     contentColor: Int,
     modifier: Modifier = Modifier
@@ -560,9 +816,19 @@ private fun ReaderTopBar(
                 )
             }
         },
+        actions = {
+            IconButton(onClick = onOpenSearch) {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = "Search",
+                    tint = Color(contentColor)
+                )
+            }
+        },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = Color(backgroundColor).copy(alpha = 0.9f)
-        )
+        ),
+        windowInsets = WindowInsets(0, 0, 0, 0),
     )
 }
 
@@ -577,6 +843,8 @@ private fun ReaderBottomBar(
     onOpenChapters: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenStatistics: () -> Unit,
+    onOpenHighlights: () -> Unit = {},
+    listening: BookListening?,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -597,27 +865,41 @@ private fun ReaderBottomBar(
             color = Color(contentColor).copy(alpha = 0.7f)
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconButton(onClick = onOpenChapters) {
-                Icon(
-                    Icons.AutoMirrored.Filled.List,
-                    contentDescription = "Chapters",
-                    tint = Color(contentColor)
-                )
-            }
-            IconButton(onClick = onOpenAppearance) {
-                Icon(
-                    Icons.Default.Settings,
-                    contentDescription = "Appearance",
-                    tint = Color(contentColor)
-                )
-            }
-            IconButton(onClick = onOpenStatistics) {
-                Icon(
-                    Icons.Outlined.QueryStats,
-                    contentDescription = "Statistics",
-                    tint = Color(contentColor)
-                )
+        BoxWithConstraints {
+            val spacing = if (listening?.toggleAvailable == true && maxWidth < 272.dp) 0.dp else 8.dp
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+            ) {
+                listening?.ListeningToggle(Color(contentColor))
+                IconButton(onClick = onOpenChapters) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.List,
+                        contentDescription = "Chapters",
+                        tint = Color(contentColor)
+                    )
+                }
+                IconButton(onClick = onOpenAppearance) {
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = "Appearance",
+                        tint = Color(contentColor)
+                    )
+                }
+                IconButton(onClick = onOpenStatistics) {
+                    Icon(
+                        Icons.Outlined.QueryStats,
+                        contentDescription = "Statistics",
+                        tint = Color(contentColor)
+                    )
+                }
+                IconButton(onClick = onOpenHighlights) {
+                    Icon(
+                        Icons.Default.Highlight,
+                        contentDescription = "Highlights",
+                        tint = Color(contentColor)
+                    )
+                }
             }
         }
     }

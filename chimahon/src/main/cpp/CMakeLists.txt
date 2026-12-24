@@ -10,7 +10,7 @@ set(DC_PORTABLE_RENDERER ON CACHE BOOL "" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../dictionary-renderer-core" dictionary-renderer-core)
 # Android supplies font files and bitmap storage; the renderer remains portable.
 target_sources(dictionary_core PRIVATE dictionary_core_jni.cpp android_dictionary_fonts.cpp)
-target_link_libraries(dictionary_core PRIVATE android jnigraphics dl)
+target_link_libraries(dictionary_core PRIVATE android jnigraphics dl log)
 
 add_subdirectory(hoshidicts)
 
@@ -21,12 +21,30 @@ target_sources(dictionary_core PRIVATE hoshidicts_jni.cpp)
 target_include_directories(dictionary_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(dictionary_core PRIVATE hoshidicts)
 
-# DICT_PROFILE: remove this block with the temporary profiling header/call sites.
-target_include_directories(hoshidicts PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-if(ANDROID)
-    find_library(profile-android-lib android REQUIRED)
-    find_library(profile-log-lib log REQUIRED)
-    target_link_libraries(hoshidicts PUBLIC ${profile-android-lib} ${profile-log-lib})
+# ─── Native EPUB reader engine ─────────────────────────────────────────────
+# Same pattern as hoshidicts above: sources join dictionary_core so the
+# HarfBuzz/FreeType targets built by dictionary-renderer-core serve both
+# the dictionary renderer and the EPUB engine (no duplicate font stack).
+# stb_image is header-only public domain; zlib is the shared zlibstatic
+# target from portable_renderer.cmake (the vendored subset under
+# native_epub/third_party/zlib is only a fallback reference, not built).
+target_sources(dictionary_core PRIVATE
+    native_epub_jni.cpp
+    native_epub/src/epub.cpp
+    native_epub/src/xhtml.cpp
+    native_epub/src/style.cpp
+    native_epub/src/layout.cpp
+    native_epub/src/fragment.cpp
+    native_epub/src/font_engine.cpp
+    native_epub/src/render.cpp
+    native_epub/src/image.cpp
+)
+target_include_directories(dictionary_core PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/native_epub/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/native_epub/third_party/stb
+)
+if(TARGET zlibstatic)
+    target_link_libraries(dictionary_core PRIVATE zlibstatic)
 endif()
 
 # ─── SQLite amalgamation as a private static lib ─────────────────────────

@@ -1,13 +1,15 @@
-package eu.kanade.tachiyomi.ui.library.novels
+﻿package eu.kanade.tachiyomi.ui.library.novels
 
+import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import java.io.File
 import android.os.SystemClock
 import android.util.Log
-import chimahon.novel.data.BookStorage
 import android.webkit.WebView
+import chimahon.novel.data.BookStorage
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -37,24 +39,35 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import chimahon.DictionaryRepository
+import chimahon.novel.ui.reader.NovelReaderActivity
+import chimahon.novel.ui.reader.ReaderLookup
+import chimahon.novel.ui.reader.ReaderViewModel
 import chimahon.ocr.OcrLanguage
 import chimahon.ocr.OcrResult
-import chimahon.novel.ui.reader.NovelReaderActivity
-import chimahon.novel.ui.reader.ReaderViewModel
+import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.connections.service.ConnectionsPreferences
 import eu.kanade.domain.source.interactor.GetIncognitoState
+import eu.kanade.tachiyomi.core.security.SecurityPreferences
+import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.NovelData
 import eu.kanade.tachiyomi.data.ocr.recognizePage
-import eu.kanade.tachiyomi.ui.dictionary.DictionaryPopupWebViewWarmup
+import eu.kanade.tachiyomi.ui.base.delegate.SecureActivityDelegate
+import eu.kanade.tachiyomi.ui.dictionary.DictionaryNativeWarmup
 import eu.kanade.tachiyomi.ui.dictionary.DictionaryPreferences
 import eu.kanade.tachiyomi.ui.dictionary.getDictionaryPaths
 import eu.kanade.tachiyomi.ui.reader.viewer.OcrLookupPopup
+import eu.kanade.tachiyomi.ui.security.UnlockActivity
+import eu.kanade.tachiyomi.util.system.AuthenticatorUtil.isAuthenticationSupported
+import eu.kanade.tachiyomi.util.view.setSecureScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -66,11 +79,12 @@ import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import java.io.File
 
 /**
  * App-side subclass of [NovelReaderActivity] that wires text-selection events
- * from the EPUB reader WebView into the [OcrLookupPopup] — no screenshot needed,
- * no OCR bitmap involved: just a plain text selection → dictionary lookup.
+ * from the EPUB reader WebView into the [OcrLookupPopup] â€” no screenshot needed,
+ * no OCR bitmap involved: just a plain text selection â†’ dictionary lookup.
  *
  * [NovelReaderActivity.activityClass] is pointed at this class from [AppModule]
  * so that `NovelReaderActivity.launch()` calls automatically land here.
@@ -78,13 +92,16 @@ import uy.kohesive.injekt.injectLazy
 class ChimaReaderActivity : NovelReaderActivity() {
 
     private val readerPreferences: eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences by uy.kohesive.injekt.injectLazy()
-    private var popupWebView: WebView? = null
+    private val basePreferences: BasePreferences by injectLazy()
+    private val securityPreferences: SecurityPreferences by injectLazy()
     /** Entry navigator published by the native dictionary popup, for volume-key parity. */
     private var popupNativeNavigate: ((Int) -> Unit)? = null
     private val novelReaderSettings by lazy { chimahon.novel.data.NovelReaderSettings(this, getSettingsNamespace()) }
 
     private var cachedActiveProfile: chimahon.anki.AnkiProfile? = null
     private var cachedTermPaths: chimahon.DictionaryPaths? = null
+    private var cachedTermPathsRevision: Long = 0L
+    private var cachedNovelRow: tachiyomi.domain.novel.model.Novel? = null
     private val connectionsPreferences: ConnectionsPreferences by injectLazy()
     private var discordRpcJob: Job? = null
     private var discordRpcSession = 0L
@@ -101,7 +118,12 @@ class ChimaReaderActivity : NovelReaderActivity() {
             sourceId = novelSourceId,
             sourceLang = novelLang,
         ).also { cachedActiveProfile = it }
-        val paths = cachedTermPaths ?: getDictionaryPaths(this, profile).also { cachedTermPaths = it }
+        val dirRevision = java.io.File(getExternalFilesDir(null), "dictionaries").lastModified()
+        val paths = cachedTermPaths?.takeIf { cachedTermPathsRevision == dirRevision }
+            ?: getDictionaryPaths(this, profile).also {
+                cachedTermPaths = it
+                cachedTermPathsRevision = dirRevision
+            }
         return profile to paths
     }
 
@@ -132,6 +154,7 @@ class ChimaReaderActivity : NovelReaderActivity() {
                     }.getOrNull()
                 }
                 if (row != null) {
+                    cachedNovelRow = row
                     // Novel override > source default > book lang, else
                     // source lang > global. Keys stay folder-based so
                     // existing overrides keep working.
@@ -142,18 +165,32 @@ class ChimaReaderActivity : NovelReaderActivity() {
                             ?: sourceLangOf(row.source),
                     )
                     cachedActiveProfile = profile
-                    cachedTermPaths = getDictionaryPaths(this, profile)
+                    val paths = getDictionaryPaths(this, profile)
+                    cachedTermPaths = paths
+                    cachedTermPathsRevision = paths.revision
                 }
             }
         }
 
         super.onCreate(savedInstanceState)
 
+        // Enforce FLAG_SECURE in the novel reader matching SecureActivityDelegateImpl.
+        combine(
+            securityPreferences.secureScreen().changes(),
+            basePreferences.incognitoMode().changes(),
+        ) { secureScreen, incognitoMode ->
+            secureScreen == SecurityPreferences.SecureScreenMode.ALWAYS ||
+                (secureScreen == SecurityPreferences.SecureScreenMode.INCOGNITO && incognitoMode)
+        }
+            .onEach(window::setSecureScreen)
+            .launchIn(lifecycleScope)
+
         val activeProfile = cachedActiveProfile ?: getOrRefreshLookupPaths().first
         val warmPaths = cachedTermPaths ?: getDictionaryPaths(this, activeProfile)
         cachedActiveProfile = activeProfile
         cachedTermPaths = warmPaths
-        DictionaryPopupWebViewWarmup.warm(this, activeProfile.languageCode)
+        cachedTermPathsRevision = warmPaths.revision
+        DictionaryNativeWarmup.warm(this)
 
         lifecycleScope.launch(Dispatchers.Default) {
             Injekt.get<DictionaryRepository>().warmUp(warmPaths, activeProfile.id)
@@ -191,80 +228,56 @@ class ChimaReaderActivity : NovelReaderActivity() {
         return profile.id.takeIf { it.isNotEmpty() }
     }
 
-    override fun getSelectionRectsCallback(): ((String) -> Unit) = { json ->
-        runOnUiThread {
-            pendingLookupRects.clear()
-            var minX = Double.MAX_VALUE
-            var minY = Double.MAX_VALUE
-            var maxR = Double.MIN_VALUE
-            var maxB = Double.MIN_VALUE
-            try {
-                val arr = JSONArray(json)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val x = obj.getDouble("x")
-                    val y = obj.getDouble("y")
-                    val w = obj.getDouble("width")
-                    val h = obj.getDouble("height")
-                    pendingLookupRects.add(SelectionRect(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat()))
-                    val r = x + w
-                    val b = y + h
-                    if (x < minX) minX = x
-                    if (y < minY) minY = y
-                    if (r > maxR) maxR = r
-                    if (b > maxB) maxB = b
-                }
-                if (arr.length() > 0) {
-                    lookupState = lookupState?.copy(
-                        anchorX = minX.toFloat(),
-                        anchorY = minY.toFloat(),
-                        anchorWidth = (maxR - minX).toFloat(),
-                        anchorHeight = (maxB - minY).toFloat(),
-                    )
-                }
-            } catch (_: Exception) {}
-
-            val elapsed = SystemClock.elapsedRealtime() - lookupStartTime
-            if (elapsed > 0) {
-                Log.i("DictionaryLookup", "rects_ms=$elapsed rects=${pendingLookupRects.size}")
+    private fun showLookupAtSelection(json: String) {
+        pendingLookupRects.clear()
+        var minX = Double.MAX_VALUE
+        var minY = Double.MAX_VALUE
+        var maxR = Double.MIN_VALUE
+        var maxB = Double.MIN_VALUE
+        try {
+            val arr = JSONArray(json)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val x = obj.getDouble("x")
+                val y = obj.getDouble("y")
+                val w = obj.getDouble("width")
+                val h = obj.getDouble("height")
+                pendingLookupRects.add(SelectionRect(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat()))
+                val r = x + w
+                val b = y + h
+                if (x < minX) minX = x
+                if (y < minY) minY = y
+                if (r > maxR) maxR = r
+                if (b > maxB) maxB = b
             }
-
-            if (pendingShowByRects) {
-                pendingShowByRects = false
-                cancelActiveLookup()
-                popupVisible = true
-                isPopupActive = true
+            if (arr.length() > 0) {
+                lookupState = lookupState?.copy(
+                    anchorX = minX.toFloat(),
+                    anchorY = minY.toFloat(),
+                    anchorWidth = (maxR - minX).toFloat(),
+                    anchorHeight = (maxB - minY).toFloat(),
+                )
             }
+        } catch (_: Exception) {}
+
+        val elapsed = SystemClock.elapsedRealtime() - lookupStartTime
+        if (elapsed > 0) {
+            Log.i("DictionaryLookup", "rects_ms=$elapsed rects=${pendingLookupRects.size}")
         }
-    }
 
-    @android.annotation.SuppressLint("SetJavaScriptEnabled")
-    private fun ensurePopupWebView(): WebView {
-        return popupWebView ?: DictionaryPopupWebViewWarmup.acquire(
-            this,
-            getOrRefreshLookupPaths().first.languageCode,
-        ).also { popupWebView = it }
+        popupVisible = true
+        isPopupActive = true
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (isPopupActive && event.action == android.view.KeyEvent.ACTION_DOWN) {
-            val webViewRenderer = Injekt.get<DictionaryPreferences>().renderer().get() ==
-                DictionaryPreferences.RENDERER_WEBVIEW
             when (event.keyCode) {
                 android.view.KeyEvent.KEYCODE_VOLUME_UP -> {
-                    if (webViewRenderer) {
-                        popupWebView?.evaluateJavascript("window.DictionaryRenderer?.navigate(-1);", null)
-                    } else {
-                        popupNativeNavigate?.invoke(-1)
-                    }
+                    popupNativeNavigate?.invoke(-1)
                     return true
                 }
                 android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    if (webViewRenderer) {
-                        popupWebView?.evaluateJavascript("window.DictionaryRenderer?.navigate(1);", null)
-                    } else {
-                        popupNativeNavigate?.invoke(1)
-                    }
+                    popupNativeNavigate?.invoke(1)
                     return true
                 }
             }
@@ -349,7 +362,7 @@ class ChimaReaderActivity : NovelReaderActivity() {
     private data class SelectionRect(val x: Float, val y: Float, val width: Float, val height: Float)
     private val selectionRects = mutableStateListOf<SelectionRect>()
 
-    /** Pending rects — applied to [selectionRects] only when popup content is ready. */
+    /** Pending rects â€” applied to [selectionRects] only when popup content is ready. */
     private val pendingLookupRects = mutableStateListOf<SelectionRect>()
 
     private data class LookupState(
@@ -363,16 +376,12 @@ class ChimaReaderActivity : NovelReaderActivity() {
         val activeProfile: chimahon.anki.AnkiProfile,
         val screenshot: Bitmap? = null,
         val sentenceOffset: Int = 0,
+        val audio: chimahon.anki.LazyAnkiSentenceAudioProvider? = null,
     )
 
-    private var lookupDeferred: kotlinx.coroutines.Deferred<chimahon.DictionaryRepository.LookupResult2>? = null
-    private var pendingShowByRects = false
+    private var lookupJob: kotlinx.coroutines.Job? = null
+    private var lookupGeneration = 0L
     private var lookupStartTime: Long = 0L
-
-    /** Called by [NovelReaderActivity] whenever the user selects text in the WebView. */
-    override fun onLookupRequested(word: String, sentence: String, x: Float, y: Float, w: Float, h: Float) {
-        startLookup(word, sentence, x, y, w, h, isVerticalWriting, screenshot = null, resolveAnchorFromWebView = true)
-    }
 
     override suspend fun recognizeImage(bitmap: Bitmap, language: OcrLanguage): List<OcrResult> {
         val profileLanguage = getOrRefreshLookupPaths().first.languageCode
@@ -383,74 +392,57 @@ class ChimaReaderActivity : NovelReaderActivity() {
         return recognizePage(bitmap, resolvedLanguage)
     }
 
-    override fun onImageOcrLookupRequested(
-        word: String,
-        sentence: String,
-        sentenceOffset: Int,
-        x: Float,
-        y: Float,
-        w: Float,
-        h: Float,
-        vertical: Boolean,
-        bitmap: Bitmap,
-    ) {
-        startLookup(
-            word, sentence, x, y, w, h, vertical,
-            screenshot = bitmap,
-            resolveAnchorFromWebView = false,
-            sentenceOffset = sentenceOffset,
-        )
-    }
-
-    private fun startLookup(
-        word: String,
-        sentence: String,
-        x: Float,
-        y: Float,
-        w: Float,
-        h: Float,
-        vertical: Boolean,
-        screenshot: Bitmap?,
-        resolveAnchorFromWebView: Boolean,
-        sentenceOffset: Int = sentence.indexOf(word).coerceAtLeast(0),
-    ) {
+    override fun onLookupRequested(lookup: ReaderLookup) {
+        val word = lookup.lookupText
         val (profile, termPaths) = getOrRefreshLookupPaths()
         cancelActiveLookup()
-        pendingShowByRects = false
         selectionRects.clear()
         lookupStartTime = SystemClock.elapsedRealtime()
         pendingLookupRects.clear()
-        lookupDeferred = lifecycleScope.async(Dispatchers.Default) {
-            // Same canonical lookup the popup performs. The repository retains the latest successful
-            // result for the immediately following identical request, so this anchor prefetch and
-            // the popup do not repeat the native query. The query is untrimmed to match the popup.
-            Injekt.get<DictionaryRepository>().lookupWithSearchResolution(word, termPaths, profile)
-        }
         // Set preliminary state with tap coordinates; refined to exact
-        // character position when rects arrive from JS (match path).
-        lookupState = LookupState(word, sentence, x, y, w, h, vertical, profile, screenshot, sentenceOffset)
+        // character position when rects arrive from the reader (match path).
+        lookupState = LookupState(
+            word, lookup.sentence, lookup.x, lookup.y, lookup.width, lookup.height,
+            if (lookup.fromReader) isVerticalWriting else lookup.vertical,
+            profile, lookup.screenshot, lookup.sentenceOffset, lookup.audio,
+        )
 
-        lifecycleScope.launch(Dispatchers.Default) {
-            val result = try { lookupDeferred?.await() } catch (_: Exception) { null }
-            val firstMatched = result?.results?.firstOrNull()?.matched
-            if (firstMatched != null && resolveAnchorFromWebView) {
-                val matchOffset = word.indexOf(firstMatched).coerceAtLeast(0)
-                val charCount = firstMatched.codePointCount(0, firstMatched.length)
-                withContext(Dispatchers.Main) {
-                    pendingShowByRects = true
-                    readerViewModel?.bridge?.send(chimahon.novel.ui.reader.WebViewCommand.GetSelectionRects(charCount, matchOffset))
+        val generation = lookupGeneration
+        lookupJob = lifecycleScope.launch {
+            val firstMatched = try {
+                withContext(Dispatchers.Default) {
+                    Injekt.get<DictionaryRepository>().lookupWithSearchResolution(word, termPaths, profile)
+                        .results.firstOrNull()?.matched
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val bridge = readerViewModel?.bridge
+            if (firstMatched != null) lookupState = lookupState?.copy(word = firstMatched)
+            if (firstMatched != null && lookup.fromReader && bridge != null) {
+                val offset = word.indexOf(firstMatched).coerceAtLeast(0)
+                bridge.send(
+                    chimahon.novel.ui.reader.ReaderCommand.GetSelectionRects(firstMatched.codePointCount(0, firstMatched.length), offset) { json ->
+                        // The reader can reply after another tap or dismissal. Ignore old coordinates
+                        // so they can't move the next lookup's popup or reopen a dismissed one.
+                        if (lookupGeneration == generation) showLookupAtSelection(json)
+                    },
+                )
+            } else if (lookup.fromReader) {
+                lookupState = null
+                popupVisible = false
+                isPopupActive = false
+                bridge?.send(chimahon.novel.ui.reader.ReaderCommand.ClearSelection)
             } else {
-                withContext(Dispatchers.Main) {
-                    lookupState = lookupState?.copy(anchorX = x, anchorY = y, anchorWidth = w, anchorHeight = h)
-                    popupVisible = true
-                    isPopupActive = true
-                }
+                popupVisible = true
+                isPopupActive = true
             }
         }
     }
 
-    /** Legacy bridge hook; current reader JS sends the sentence with onLookupRequested. */
+    /** A selection may also supply its sentence before the dictionary popup opens. */
     override fun onSentenceReady(sentence: String) {
         val current = lookupState ?: return
         if (current.sentence.isBlank() && sentence.isNotBlank()) {
@@ -468,8 +460,9 @@ class ChimaReaderActivity : NovelReaderActivity() {
     }
 
     private fun cancelActiveLookup() {
-        lookupDeferred?.cancel()
-        lookupDeferred = null
+        lookupGeneration++
+        lookupJob?.cancel()
+        lookupJob = null
     }
 
     /** Apply pending rects to highlight only when popup content is ready. */
@@ -486,10 +479,7 @@ class ChimaReaderActivity : NovelReaderActivity() {
     /**
      * Injected into the parent's `setContent {}` via the [PopupOverlay] hook.
      * Renders the lookup popup over the reader content when text is selected.
-     * No screenshot / crop — those are OCR-only features.
-     *
-     * The popup mounts only after the first lookup. The WebView shell itself is
-     * warmed outside the reader hierarchy by [DictionaryPopupWebViewWarmup].
+     * No screenshot / crop â€” those are OCR-only features.
      */
     @Composable
     override fun PopupOverlay() {
@@ -514,10 +504,6 @@ class ChimaReaderActivity : NovelReaderActivity() {
             val state = lookupState
             if (state != null || popupVisible) {
                 val popupState = state ?: LookupState("", "", 0f, 0f, 0f, 0f, isVerticalWriting, chimahon.anki.AnkiProfile.EMPTY)
-                val renderer by remember { Injekt.get<DictionaryPreferences>() }.renderer().collectAsState()
-                val webView = if (renderer == DictionaryPreferences.RENDERER_WEBVIEW) {
-                    remember { ensurePopupWebView() }
-                } else null
 
                 OcrLookupPopup(
                     visible = popupVisible,
@@ -531,7 +517,6 @@ class ChimaReaderActivity : NovelReaderActivity() {
                         cancelActiveLookup()
                         isPopupActive = false
                     },
-                    webView = webView,
                     repository = repo,
                     anchorX = popupState.anchorX,
                     anchorY = popupState.anchorY,
@@ -541,6 +526,7 @@ class ChimaReaderActivity : NovelReaderActivity() {
                     activeProfile = if (popupVisible) getOrRefreshLookupPaths().first else popupState.activeProfile,
                     type = "novel",
                     mediaInfo = mediaInfo,
+                    mediaRequest = popupState.audio?.let { chimahon.anki.AnkiMediaRequest(it) },
                     onRequestScreenshot = if (popupState.screenshot != null) {
                         { popupState.screenshot }
                     } else {
@@ -548,20 +534,7 @@ class ChimaReaderActivity : NovelReaderActivity() {
                     },
                     onRequestCover = {
                         withContext(Dispatchers.IO) {
-                            val cover = bookMetadata?.cover?.takeIf { it.isNotBlank() }
-                            val rawFile = cover?.removePrefix("file://")?.let { path ->
-                                val f = File(path)
-                                if (f.isAbsolute) f else intent.getStringExtra("extra_book_dir")?.let { File(it, path) }
-                            }
-                            if (rawFile != null && rawFile.isFile) {
-                                runCatching { rawFile.readBytes() }.getOrNull()
-                            } else if (cover != null && cover.startsWith("content://")) {
-                                runCatching {
-                                    contentResolver.openInputStream(Uri.parse(cover))?.use { it.readBytes() }
-                                }.getOrNull()
-                            } else {
-                                null
-                            }
+                            resolveNovelCoverBytes()
                         }
                     },
                     onCropTriggered = null,
@@ -593,6 +566,7 @@ class ChimaReaderActivity : NovelReaderActivity() {
 
     override fun onResume() {
         super.onResume()
+        enforceAppLock()
         readerViewModel?.let { viewModel ->
             lifecycleScope.launch { updateNovelDiscordRPC(viewModel) }
         }
@@ -635,6 +609,22 @@ class ChimaReaderActivity : NovelReaderActivity() {
         }
     }
 
+    private fun enforceAppLock() {
+        if (!securityPreferences.useAuthenticator().get()) return
+        if (isAuthenticationSupported()) {
+            if (!SecureActivityDelegate.requireUnlock) return
+            startActivity(Intent(this, UnlockActivity::class.java))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+            } else {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
+        } else {
+            securityPreferences.useAuthenticator().set(false)
+        }
+    }
+
     override fun onDestroy() {
         discordRpcJob?.cancel()
         if (connectionsPreferences.enableDiscordRPC().get()) {
@@ -642,11 +632,79 @@ class ChimaReaderActivity : NovelReaderActivity() {
         }
         super.onDestroy()
         cancelActiveLookup()
-        DictionaryPopupWebViewWarmup.recycle(this, popupWebView)
-        popupWebView = null
         lookupState = null
         selectionRects.clear()
         pendingLookupRects.clear()
+    }
+
+    private suspend fun resolveNovelCoverBytes(): ByteArray? {
+        val coverCache = Injekt.get<CoverCache>()
+        val book = bookMetadata
+        val novelRow = cachedNovelRow ?: run {
+            val novelId = intent.getLongExtra("extra_novel_id", -1L).takeIf { it >= 0L }
+            val folder = intent.getStringExtra("extra_book_dir")?.let { File(it).name } ?: book?.folder
+            runCatching {
+                val repo = Injekt.get<tachiyomi.domain.novel.repository.NovelRepository>()
+                when {
+                    novelId != null -> repo.getNovelById(novelId)
+                    !folder.isNullOrBlank() -> repo.getNovelByLocalFolder(folder)
+                    else -> null
+                }
+            }.getOrNull()?.also { cachedNovelRow = it }
+        }
+
+        // 1. Check custom covers already stored by the app's CoverCache (same keys as NovelLibraryScreen).
+        val customCoverIds = buildList {
+            book?.id?.takeIf { it.isNotBlank() }?.let { add(it.hashCode().toLong()) }
+            novelRow?.id?.let {
+                add(sourceNovelLibraryItemId(it).hashCode().toLong())
+                add(it)
+            }
+        }.distinct()
+        for (id in customCoverIds) {
+            val customFile = coverCache.getCustomCoverFile(id).takeIf { it.isFile }
+            if (customFile != null) {
+                runCatching { customFile.readBytes() }.getOrNull()?.let { return it }
+            }
+        }
+
+        // 2. Check cached cover files fetched by the app's cover fetcher (CoverCache & Coil disk cache).
+        val coverUrls = listOfNotNull(
+            book?.cover?.takeIf { it.isNotBlank() },
+            novelRow?.thumbnailUrl?.takeIf { it.isNotBlank() },
+        ).distinct()
+        for (url in coverUrls) {
+            coverCache.getCoverFile(url)?.takeIf { it.isFile }?.let { file ->
+                runCatching { file.readBytes() }.getOrNull()?.let { return it }
+            }
+            val coilDiskCache = coil3.SingletonImageLoader.get(this).diskCache
+            if (coilDiskCache != null) {
+                val bytes = runCatching {
+                    coilDiskCache.openSnapshot(url)?.use { snapshot ->
+                        snapshot.data.toFile().takeIf { it.isFile }?.readBytes()
+                    }
+                }.getOrNull()
+                if (bytes != null) return bytes
+            }
+        }
+
+        // 3. Local file / content URI fallbacks for imported EPUBs.
+        val bookDir = intent.getStringExtra("extra_book_dir")?.let { File(it) }
+            ?: book?.folder?.takeIf { it.isNotBlank() }?.let { BookStorage.getBookDirectory(this, it) }
+        for (cover in coverUrls) {
+            if (cover.startsWith("content://")) {
+                runCatching {
+                    contentResolver.openInputStream(Uri.parse(cover))?.use { it.readBytes() }
+                }.getOrNull()?.let { return it }
+            } else if (!UrlUtils.isOnlineUrl(cover)) {
+                val path = cover.removePrefix("file://")
+                val f = File(path).let { if (it.isAbsolute) it else bookDir?.let { dir -> File(dir, path) } }
+                if (f != null && f.isFile) {
+                    runCatching { f.readBytes() }.getOrNull()?.let { return it }
+                }
+            }
+        }
+        return null
     }
 
     /**

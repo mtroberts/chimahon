@@ -110,6 +110,7 @@ internal fun PreferenceItem(
                     subtitle = item.internalSubtitleProvider(value, item.entries),
                     icon = item.icon,
                     entries = item.entries,
+                    disabledEntries = item.disabledEntries,
                     onValueChange = { newValue ->
                         scope.launch {
                             if (item.internalOnValueChanged(newValue!!)) {
@@ -180,6 +181,7 @@ internal fun PreferenceItem(
                     },
                     singleLine = true,
                     canBeBlank = true,
+                    password = item.password,
                     validate = item.validate,
                     errorMessage = item.errorMessage,
                 )

@@ -112,9 +112,6 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         prefs[keys.SYSTEM_LIGHT_SEPIA] ?: false
     }
 
-    val uiTheme: Flow<Theme> = dataStore.data.map { prefs ->
-        Theme.valueOf(prefs[keys.UI_THEME] ?: Theme.SYSTEM.name)
-    }
 
     val customBackgroundColor: Flow<Int> = dataStore.data.map { prefs ->
         prefs[keys.CUSTOM_BACKGROUND_COLOR] ?: 0xFFF2E2C9.toInt()
@@ -128,9 +125,6 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         decodeCustomThemes(prefs[keys.customThemes])
     }
 
-    val customInfoColor: Flow<Int> = dataStore.data.map { prefs ->
-        prefs[keys.CUSTOM_INFO_COLOR] ?: Color.DKGRAY
-    }
 
     val verticalWriting: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[keys.VERTICAL_WRITING] ?: true
@@ -167,6 +161,8 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
     val continuousMode: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[keys.CONTINUOUS_MODE] ?: false
     }
+
+    /** Native EPUB engine instead of the WebView (text chapters only). */
 
     val chapterSwipeDistance: Flow<Int> = dataStore.data.map { prefs ->
         prefs.getSafeInt(keys.CHAPTER_SWIPE_DISTANCE, 96)
@@ -212,37 +208,16 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         prefs.getSafeDouble(keys.PARAGRAPH_SPACING, 0.0)
     }
 
-    val readerShowTitle: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[keys.READER_SHOW_TITLE] ?: true
-    }
 
-    val readerShowCharacters: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[keys.READER_SHOW_CHARACTERS] ?: true
-    }
 
-    val readerShowPercentage: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[keys.READER_SHOW_PERCENTAGE] ?: true
-    }
 
-    val readerShowProgressTop: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[keys.READER_SHOW_PROGRESS_TOP] ?: true
-    }
 
-    val enableStatistics: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[keys.ENABLE_STATISTICS] ?: true
-    }
 
     val statisticsAutostartMode: Flow<StatisticsAutostartMode> = dataStore.data.map { prefs ->
         StatisticsAutostartMode.valueOf(prefs[keys.STATISTICS_AUTOSTART_MODE] ?: StatisticsAutostartMode.OFF.name)
     }
 
-    val readerShowReadingSpeed: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[keys.READER_SHOW_READING_SPEED] ?: true
-    }
 
-    val readerShowReadingTime: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[keys.READER_SHOW_READING_TIME] ?: true
-    }
 
     val popupWidth: Flow<Int> = dataStore.data.map { prefs ->
         prefs.getSafeInt(keys.POPUP_WIDTH, 300)
@@ -252,9 +227,6 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         prefs.getSafeInt(keys.POPUP_HEIGHT, 200)
     }
 
-    val popupFullWidth: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[keys.POPUP_FULL_WIDTH] ?: false
-    }
 
     val popupSwipeToDismiss: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[keys.POPUP_SWIPE_TO_DISMISS] ?: true
@@ -268,9 +240,6 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         prefs.getSafeInt(keys.MAX_RESULTS, 10)
     }
 
-    val scanLength: Flow<Int> = dataStore.data.map { prefs ->
-        prefs.getSafeInt(keys.SCAN_LENGTH, 50)
-    }
 
     val keepScreenOn: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[keys.KEEP_SCREEN_ON] ?: false
@@ -312,11 +281,6 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         }
     }
 
-    suspend fun setUiTheme(value: Theme) {
-        dataStore.edit { prefs ->
-            prefs[keys.UI_THEME] = value.name
-        }
-    }
 
     suspend fun setCustomBackgroundColor(value: Int) {
         dataStore.edit { prefs ->
@@ -367,11 +331,6 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         }
     }
 
-    suspend fun setCustomInfoColor(value: Int) {
-        dataStore.edit { prefs ->
-            prefs[keys.CUSTOM_INFO_COLOR] = value
-        }
-    }
 
     suspend fun setVerticalWriting(value: Boolean) {
         dataStore.edit { prefs ->
@@ -402,6 +361,7 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
             prefs[keys.CONTINUOUS_MODE] = value
         }
     }
+
 
     suspend fun setChapterSwipeDistance(value: Int) {
         dataStore.edit { prefs ->
@@ -469,35 +429,10 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         }
     }
 
-    suspend fun setReaderShowTitle(value: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[keys.READER_SHOW_TITLE] = value
-        }
-    }
 
-    suspend fun setReaderShowCharacters(value: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[keys.READER_SHOW_CHARACTERS] = value
-        }
-    }
 
-    suspend fun setReaderShowPercentage(value: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[keys.READER_SHOW_PERCENTAGE] = value
-        }
-    }
 
-    suspend fun setReaderShowProgressTop(value: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[keys.READER_SHOW_PROGRESS_TOP] = value
-        }
-    }
 
-    suspend fun setEnableStatistics(value: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[keys.ENABLE_STATISTICS] = value
-        }
-    }
 
     suspend fun setStatisticsAutostartMode(value: StatisticsAutostartMode) {
         dataStore.edit { prefs ->
@@ -505,17 +440,7 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         }
     }
 
-    suspend fun setReaderShowReadingSpeed(value: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[keys.READER_SHOW_READING_SPEED] = value
-        }
-    }
 
-    suspend fun setReaderShowReadingTime(value: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[keys.READER_SHOW_READING_TIME] = value
-        }
-    }
 
     suspend fun setPopupWidth(value: Int) {
         dataStore.edit { prefs ->
@@ -529,11 +454,6 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         }
     }
 
-    suspend fun setPopupFullWidth(value: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[keys.POPUP_FULL_WIDTH] = value
-        }
-    }
 
     suspend fun setPopupSwipeToDismiss(value: Boolean) {
         dataStore.edit { prefs ->
@@ -553,11 +473,6 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         }
     }
 
-    suspend fun setScanLength(value: Int) {
-        dataStore.edit { prefs ->
-            prefs[keys.SCAN_LENGTH] = value
-        }
-    }
 
     suspend fun setKeepScreenOn(value: Boolean) {
         dataStore.edit { prefs ->
@@ -605,11 +520,9 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
     private inner class PreferencesKeys {
         val THEME = stringKey("theme")
         val SYSTEM_LIGHT_SEPIA = booleanKey("system_light_sepia")
-        val UI_THEME = stringKey("ui_theme")
         val CUSTOM_BACKGROUND_COLOR = intKey("custom_background_color")
         val CUSTOM_TEXT_COLOR = intKey("custom_text_color")
         val customThemes = stringKey("custom_themes")
-        val CUSTOM_INFO_COLOR = intKey("custom_info_color")
         val VERTICAL_WRITING = booleanKey("vertical_writing")
         val SELECTED_FONT = stringKey("selected_font")
         val FONT_SIZE = doubleKey("font_size")
@@ -625,21 +538,12 @@ class NovelReaderSettings(private val context: Context, private val namespace: S
         val LINE_HEIGHT = doubleKey("line_height")
         val CHARACTER_SPACING = doubleKey("character_spacing")
         val PARAGRAPH_SPACING = doubleKey("paragraph_spacing")
-        val READER_SHOW_TITLE = booleanKey("reader_show_title")
-        val READER_SHOW_CHARACTERS = booleanKey("reader_show_characters")
-        val READER_SHOW_PERCENTAGE = booleanKey("reader_show_percentage")
-        val READER_SHOW_PROGRESS_TOP = booleanKey("reader_show_progress_top")
-        val ENABLE_STATISTICS = booleanKey("enable_statistics")
         val STATISTICS_AUTOSTART_MODE = stringKey("statistics_autostart_mode")
-        val READER_SHOW_READING_SPEED = booleanKey("reader_show_reading_speed")
-        val READER_SHOW_READING_TIME = booleanKey("reader_show_reading_time")
         val POPUP_WIDTH = intKey("popup_width")
         val POPUP_HEIGHT = intKey("popup_height")
-        val POPUP_FULL_WIDTH = booleanKey("popup_full_width")
         val POPUP_SWIPE_TO_DISMISS = booleanKey("popup_swipe_to_dismiss")
         val POPUP_SWIPE_THRESHOLD = intKey("popup_swipe_threshold")
         val MAX_RESULTS = intKey("max_results")
-        val SCAN_LENGTH = intKey("scan_length")
         val KEEP_SCREEN_ON = booleanKey("keep_screen_on")
         val EINK_REFRESH_ON_PAGE_TURN = booleanKey("eink_refresh_on_page_turn")
         val EINK_REFRESH_ON_SCROLL = booleanKey("eink_refresh_on_scroll")

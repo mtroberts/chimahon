@@ -18,6 +18,7 @@ enum class ReaderOcrSource(
         usesPersistentCache = false,
         recognitionEngine = null,
     ),
+    MEKURU(usesMokuro = false, usesPersistentCache = false, persistentCacheVariant = "mekuru", recognitionEngine = OcrEngineType.MEKURU),
     GOOGLE_LENS(
         usesMokuro = false,
         usesPersistentCache = false,

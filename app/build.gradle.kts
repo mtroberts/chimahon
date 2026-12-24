@@ -14,7 +14,8 @@ plugins {
     id("com.github.ben-manes.versions")
 }
 
-val enableUpdater = Config.enableUpdater
+// Fork builds are distributed through the private F-Droid repository.
+val enableUpdater = false
 val hasLocalOcr = file("../chimahon-local-ocr/build.gradle.kts").exists()
 val releaseVersionName = providers.gradleProperty("releaseVersionName").orNull
 val releaseVersionCode = providers.gradleProperty("releaseVersionCode").orNull?.toIntOrNull()

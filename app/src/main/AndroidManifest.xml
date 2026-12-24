@@ -33,6 +33,7 @@
         tools:ignore="SelectedPhotoAccess" />
 
     <!-- For background jobs -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -63,6 +64,10 @@
     <queries>
         <package android:name="com.ichi2.anki" />
         <package android:name="io.github.pedrubik2000.kuma3" />
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
     </queries>
 
     <application
@@ -197,6 +202,11 @@
             android:name=".ui.library.novels.ChimaReaderActivity"
             android:exported="false"
             android:theme="@style/Theme.Tachiyomi" />
+
+        <service
+            android:name="chimahon.novel.audio.ListeningService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <activity
             android:name="chimahon.novel.ui.reader.NovelReaderActivity"
