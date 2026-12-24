@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import chimahon.novel.audio.BookListening
 import chimahon.novel.data.BookImporter
 import chimahon.novel.data.BookMetadata
 import chimahon.novel.data.Statistics
@@ -36,11 +37,13 @@ import chimahon.novel.sync.ttu.TtuBookRef
 import chimahon.novel.sync.ttu.TtuSyncManager
 import chimahon.ocr.OcrLanguage
 import chimahon.ocr.OcrResult
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -65,7 +68,7 @@ private data class SelectionActionState(
 )
 
 @Composable
-fun ReaderScreen(
+internal fun ReaderScreen(
     book: BookMetadata,
     novelId: Long? = null,
     chapterIndex: Int? = null,
@@ -73,23 +76,25 @@ fun ReaderScreen(
     showHud: Boolean = false,
     onShowHudChanged: (Boolean) -> Unit = {},
     onThemeChanged: (backgroundColor: Int) -> Unit = {},
-    onLookupRequested: (String, String, Float, Float, Float, Float) -> Unit = { _, _, _, _, _, _ -> },
+    onLookupRequested: (ReaderLookup) -> Unit = {},
     onSentenceReady: (sentence: String) -> Unit = {},
     onDismissPopupRequested: () -> Unit = {},
     isPopupActive: Boolean = false,
     onViewModelReady: (ReaderViewModel?) -> Unit = {},
     additionalSettings: @Composable ColumnScope.() -> Unit = {},
     settingsNamespace: String? = null,
-    onSelectionRectsReceived: ((String) -> Unit)? = null,
     recognizeImage: suspend (Bitmap, OcrLanguage) -> List<OcrResult> = { _, _ -> emptyList() },
-    onImageOcrLookupRequested: (String, String, Int, Float, Float, Float, Float, Boolean, Bitmap) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    listening: BookListening? = null,
 ) {
     val context = LocalContext.current
 
     var focusMode by remember { mutableStateOf(false) }
     // Live value for captured callbacks.
     val showHudNow by rememberUpdatedState(showHud)
+    // The native selection listener is attached when the view is created, before audio restoration.
+    val currentListening by rememberUpdatedState(listening)
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
+    var initialImageMenu by remember { mutableStateOf<IntOffset?>(null) }
     var tappedImageUri by remember { mutableStateOf<String?>(null) }
     var selectionAction by remember {
         mutableStateOf<SelectionActionState?>(null)
@@ -355,6 +360,16 @@ fun ReaderScreen(
                     // image-only chapters show their page image. There is no
                     // WebView fallback anymore.
                     if (viewModel.isCurrentChapterImageOnly) {
+                        val audioBridge = viewModel.bridge.listening
+                        val url = viewModel.bridge.chapterUrl
+                        LaunchedEffect(audioBridge.find, audioBridge.cue, url) {
+                            audioBridge.find?.let { audioBridge.found(it, null) }
+                            audioBridge.cue?.let {
+                                if (it.targetUrl == null || it.targetUrl == url) {
+                                    audioBridge.followed(it, url, it.navigation == chimahon.novel.audio.ListeningBridge.CueNavigation.REVEAL)
+                                }
+                            }
+                        }
                         // Drain hardware/volume paginate commands on image-only chapters
                         // so volume/DPAD keys still turn chapters and never queue stale commands.
                         LaunchedEffect(viewModel.bridge) {
@@ -372,6 +387,7 @@ fun ReaderScreen(
                                         )
                                     }
                                 }
+                                viewModel.bridge.awaitCommandSignal()
                             }
                         }
                         NativeImageChapterView(
@@ -393,14 +409,19 @@ fun ReaderScreen(
                                 if (showHudNow) onShowHudChanged(false)
                             },
                             onTapTop = { onShowHudChanged(!showHudNow) },
+                            onImageLongPressed = { uri, x, y ->
+                                initialImageMenu = IntOffset(x.toInt(), y.toInt())
+                                tappedImageUri = uri
+                            },
                             onDismissPopupRequested = onDismissPopupRequested,
                         )
                     } else {
+                        val eInkMode by remember { Injekt.get<ReaderPreferences>().eInkMode() }.collectAsState()
                         NativeReaderView(
                             modifier = Modifier.fillMaxWidth(),
                             bridge = viewModel.bridge,
                             viewModel = viewModel,
-                            readerSettings = viewModel.getReaderSettings(context),
+                            readerSettings = currentSettings.copy(eInkMode = eInkMode),
                             onNextChapter = {
                                 viewModel.onChapterEdge(NovelTurnDirection.NEXT)
                             },
@@ -418,9 +439,10 @@ fun ReaderScreen(
                             tapZonePercent = viewModel.tapZonePercent,
                             isPopupActive = isPopupActive,
                             hudVisible = showHud,
-                            onTextSelected = { word, sentence, x, y, w, h ->
+                            onTextSelected = { word, sentence, sentenceOffset, x, y, w, h ->
                                 selectionAction = null
-                                onLookupRequested(word, sentence, x, y, w, h)
+                                val lookup = ReaderLookup(word, sentence, sentenceOffset, x, y, w, h, fromReader = true)
+                                onLookupRequested(currentListening?.withAudio(lookup) ?: lookup)
                             },
                             onSelectionActionsRequested = { begin, end, text, x, y, w, h ->
                                 selectionAction = SelectionActionState(begin, end, text, x, y, w, h)
@@ -429,7 +451,6 @@ fun ReaderScreen(
                             onSentenceReady = onSentenceReady,
                             onDismissPopupRequested = onDismissPopupRequested,
                             onInternalLinkClicked = { viewModel.jumpToUrl(it) },
-                            onSelectionRectsReceived = onSelectionRectsReceived,
                             onPageTurned = {
                                 selectionAction = null
                                 viewModel.onPageTurned()
@@ -442,6 +463,8 @@ fun ReaderScreen(
                             onImageTapped = { uri -> tappedImageUri = uri },
                         )
                     }
+
+                    listening?.Content(viewModel, showHud)
 
                     if (viewModel.einkRefreshOnPageTurn || viewModel.einkRefreshOnScroll) {
                         EinkRefreshOverlay(
@@ -511,26 +534,34 @@ fun ReaderScreen(
             }
 
             // Bottom HUD
-            AnimatedVisibility(
-                visible = showHud,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                ReaderBottomBar(
-                    focusMode = focusMode,
-                    progressText = "${(readyVm.currentProgress * 100).toInt()}%",
-                    backgroundColor = currentSettings.backgroundColor,
-                    contentColor = currentSettings.textColor,
-                    onToggleHud = { onShowHudChanged(false) },
-                    onToggleFocusMode = { focusMode = true },
-                    onOpenChapters = { activeSheet = ActiveSheet.Chapters },
-                    onOpenAppearance = { activeSheet = ActiveSheet.Appearance },
-                    onOpenStatistics = { activeSheet = ActiveSheet.Statistics },
-                    onOpenHighlights = { activeSheet = ActiveSheet.Highlights },
-                )
+                if (listening?.active == true) {
+                    ReaderThemedArea(currentSettings) { listening.Transport(readyVm) }
+                }
+                AnimatedVisibility(
+                    visible = showHud,
+                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                ) {
+                    ReaderBottomBar(
+                        focusMode = focusMode,
+                        progressText = "${(readyVm.currentProgress * 100).toInt()}%",
+                        backgroundColor = currentSettings.backgroundColor,
+                        contentColor = currentSettings.textColor,
+                        onToggleHud = { onShowHudChanged(false) },
+                        onToggleFocusMode = { focusMode = true },
+                        onOpenChapters = { activeSheet = ActiveSheet.Chapters },
+                        onOpenAppearance = { activeSheet = ActiveSheet.Appearance },
+                        onOpenStatistics = { activeSheet = ActiveSheet.Statistics },
+                        onOpenHighlights = { activeSheet = ActiveSheet.Highlights },
+                        listening = listening,
+                    )
+                }
             }
 
             // Floating selection action popup anchored beside the selected text
@@ -689,13 +720,18 @@ fun ReaderScreen(
             is ReaderLoadState.Ready -> {
                 val viewModel = state.viewModel
                 // Pause tracking while any sheet is open, resume when dismissed
-                LaunchedEffect(activeSheet) {
-                    viewModel.setTrackingLocked(activeSheet != null)
+                LaunchedEffect(activeSheet, listening?.choosingFiles) {
+                    viewModel.setTrackingLocked(activeSheet != null || listening?.choosingFiles == true)
                 }
                 activeSheet?.let { sheet ->
                     ReaderThemedArea(viewModel.getReaderSettings(context)) {
                         when (sheet) {
-                            ActiveSheet.Appearance -> AppearanceSheet(viewModel, additionalSettings) { activeSheet = null }
+                            ActiveSheet.Appearance -> AppearanceSheet(
+                                viewModel = viewModel,
+                                additionalSettings = additionalSettings,
+                                leadingSettings = { listening?.Settings { activeSheet = null } },
+                                onDismiss = { activeSheet = null },
+                            )
                             ActiveSheet.Chapters -> ChapterListSheet(viewModel) { activeSheet = null }
                             ActiveSheet.Statistics -> StatisticsSheet(viewModel) { activeSheet = null }
                             ActiveSheet.Highlights -> HighlightsSheet(viewModel) { activeSheet = null }
@@ -733,10 +769,14 @@ fun ReaderScreen(
                         book.lang?.startsWith("${it.bcp47}-", ignoreCase = true) == true
                 } ?: OcrLanguage.JAPANESE,
                 recognizeImage = recognizeImage,
-                onOcrLookupRequested = onImageOcrLookupRequested,
+                onOcrLookupRequested = onLookupRequested,
                 isPopupActive = isPopupActive,
                 onDismissPopupRequested = onDismissPopupRequested,
-                onDismiss = { tappedImageUri = null },
+                initialMenuPosition = initialImageMenu,
+                onDismiss = {
+                    tappedImageUri = null
+                    initialImageMenu = null
+                },
             )
         }
     }
@@ -804,6 +844,7 @@ private fun ReaderBottomBar(
     onOpenAppearance: () -> Unit,
     onOpenStatistics: () -> Unit,
     onOpenHighlights: () -> Unit = {},
+    listening: BookListening?,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -824,34 +865,41 @@ private fun ReaderBottomBar(
             color = Color(contentColor).copy(alpha = 0.7f)
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconButton(onClick = onOpenChapters) {
-                Icon(
-                    Icons.AutoMirrored.Filled.List,
-                    contentDescription = "Chapters",
-                    tint = Color(contentColor)
-                )
-            }
-            IconButton(onClick = onOpenAppearance) {
-                Icon(
-                    Icons.Default.Settings,
-                    contentDescription = "Appearance",
-                    tint = Color(contentColor)
-                )
-            }
-            IconButton(onClick = onOpenStatistics) {
-                Icon(
-                    Icons.Outlined.QueryStats,
-                    contentDescription = "Statistics",
-                    tint = Color(contentColor)
-                )
-            }
-            IconButton(onClick = onOpenHighlights) {
-                Icon(
-                    Icons.Default.Highlight,
-                    contentDescription = "Highlights",
-                    tint = Color(contentColor)
-                )
+        BoxWithConstraints {
+            val spacing = if (listening?.toggleAvailable == true && maxWidth < 272.dp) 0.dp else 8.dp
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+            ) {
+                listening?.ListeningToggle(Color(contentColor))
+                IconButton(onClick = onOpenChapters) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.List,
+                        contentDescription = "Chapters",
+                        tint = Color(contentColor)
+                    )
+                }
+                IconButton(onClick = onOpenAppearance) {
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = "Appearance",
+                        tint = Color(contentColor)
+                    )
+                }
+                IconButton(onClick = onOpenStatistics) {
+                    Icon(
+                        Icons.Outlined.QueryStats,
+                        contentDescription = "Statistics",
+                        tint = Color(contentColor)
+                    )
+                }
+                IconButton(onClick = onOpenHighlights) {
+                    Icon(
+                        Icons.Default.Highlight,
+                        contentDescription = "Highlights",
+                        tint = Color(contentColor)
+                    )
+                }
             }
         }
     }

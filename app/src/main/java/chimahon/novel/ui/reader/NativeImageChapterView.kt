@@ -38,9 +38,8 @@ import kotlin.math.abs
  * Image-only (FXL/manga) chapter page without the WebView.
  *
  * Reuses the same Coil -> bitmap -> SSIV pipeline as [NovelImageView] so
- * very large pages tile instead of blowing up the heap. No OCR overlay is
- * attached here: OCR lookup stays available from illustration taps inside
- * text chapters via [NovelImageViewer]. Any fling/tap-zone/drag at the
+ * very large pages tile instead of blowing up the heap. Holding the image opens
+ * its actions in the same [NovelImageViewer] used by text chapters. Any fling/tap-zone/drag at the
  * (single) page edge turns the chapter, matching the old WebView behaviour
  * where an image-only chapter paginates straight to the next chapter.
  */
@@ -58,6 +57,7 @@ fun NativeImageChapterView(
     onTap: () -> Unit = {},
     onTapTop: () -> Unit = {},
     onDismissPopupRequested: () -> Unit = {},
+    onImageLongPressed: (String, Float, Float) -> Unit = { _, _, _ -> },
 ) {
     val context = LocalContext.current
     var loading by remember(imageUrl) { mutableStateOf(imageUrl != null) }
@@ -87,6 +87,9 @@ fun NativeImageChapterView(
                     }
                 }
             }
+        }
+        view.onImageLongPressed = { x, y ->
+            if (!isPopupActive && imageUrl != null) onImageLongPressed(imageUrl, x, y)
         }
         view.onSwipe = { forward -> if (forward) onNextChapter() else onPreviousChapter() }
         view.verticalWriting = verticalWriting
@@ -152,6 +155,7 @@ private class ImageChapterView(context: Context) : FrameLayout(context) {
     }
 
     var onTap: ((Float, Float) -> Unit)? = null
+    var onImageLongPressed: ((Float, Float) -> Unit)? = null
     var onSwipe: ((Boolean) -> Unit)? = null
     var verticalWriting: Boolean = true
     var flingThresholdPx: Int = 96
@@ -166,6 +170,14 @@ private class ImageChapterView(context: Context) : FrameLayout(context) {
         override fun onSingleTapUp(event: MotionEvent): Boolean {
             onTap?.invoke(event.x, event.y)
             return true
+        }
+
+        override fun onLongPress(event: MotionEvent) {
+            if (!ssiv.isReady) return
+            val point = ssiv.viewToSourceCoord(event.x, event.y) ?: return
+            if (point.x in 0f..ssiv.sWidth.toFloat() && point.y in 0f..ssiv.sHeight.toFloat()) {
+                onImageLongPressed?.invoke(event.x, event.y)
+            }
         }
 
         override fun onFling(

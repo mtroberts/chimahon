@@ -34,6 +34,7 @@ fun <T> ListPreferenceWidget(
     subtitle: String?,
     icon: ImageVector?,
     entries: Map<out T, String>,
+    disabledEntries: Set<*> = emptySet<Any>(),
     onValueChange: (T) -> Unit,
 ) {
     var isDialogShown by remember { mutableStateOf(false) }
@@ -59,6 +60,7 @@ fun <T> ListPreferenceWidget(
                                 DialogRow(
                                     label = current.value,
                                     isSelected = isSelected,
+                                    enabled = current.key !in disabledEntries,
                                     onSelected = {
                                         onValueChange(current.key!!)
                                         isDialogShown = false
@@ -84,6 +86,7 @@ fun <T> ListPreferenceWidget(
 private fun DialogRow(
     label: String,
     isSelected: Boolean,
+    enabled: Boolean,
     onSelected: () -> Unit,
 ) {
     Row(
@@ -92,6 +95,7 @@ private fun DialogRow(
             .clip(MaterialTheme.shapes.small)
             .selectable(
                 selected = isSelected,
+                enabled = enabled,
                 onClick = { if (!isSelected) onSelected() },
             )
             .fillMaxWidth()
@@ -100,9 +104,11 @@ private fun DialogRow(
         RadioButton(
             selected = isSelected,
             onClick = null,
+            enabled = enabled,
         )
         Text(
             text = label,
+            color = if (enabled) androidx.compose.material3.LocalContentColor.current else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
             style = MaterialTheme.typography.bodyLarge.merge(),
             modifier = Modifier.padding(start = 24.dp),
         )

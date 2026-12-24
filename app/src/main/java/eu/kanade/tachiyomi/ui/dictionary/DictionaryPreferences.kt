@@ -56,6 +56,9 @@ class DictionaryPreferences(
     fun ocrHistoryLimit() = preferenceStore.getInt("pref_ocr_history_limit", SCREEN_OCR_HISTORY_DEFAULT_LIMIT)
 
     /** "cloud" (default) or "local" */
+    fun mekuruEndpoint() = preferenceStore.getString("pref_mekuru_endpoint", "")
+    fun mekuruToken() = preferenceStore.getString(Preference.privateKey("mekuru_bearer_token"), "")
+
     fun ocrEngine() = preferenceStore.getString("pref_ocr_engine", "cloud")
 
     fun parallelOcrLimit() = preferenceStore.getInt("pref_parallel_ocr_limit", 1)

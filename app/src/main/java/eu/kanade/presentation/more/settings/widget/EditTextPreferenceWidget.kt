@@ -38,6 +38,7 @@ fun EditTextPreferenceWidget(
     onConfirm: suspend (String) -> Boolean,
     singleLine: Boolean = true,
     canBeBlank: Boolean = false,
+    password: Boolean = false,
     formatSubtitle: Boolean = true,
     validate: (String) -> Boolean = { true },
     errorMessage: @Composable ((String) -> String)? = null,
@@ -88,6 +89,7 @@ fun EditTextPreferenceWidget(
                     },
                     isError = (textFieldValue.text.isBlank() && !canBeBlank) || !validate(textFieldValue.text),
                     singleLine = singleLine,
+                    visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
