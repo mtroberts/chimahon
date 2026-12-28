@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.res.AssetFileDescriptor
 import android.net.Uri
+import chimahon.novel.data.BookStorage
 import chimahon.novel.source.LocalNovelFiles
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -188,6 +189,9 @@ class AudioFilesTest {
         val context = mockk<Context>()
         every { context.applicationContext } returns context
         every { context.filesDir } returns dir
+        val series = File(BookStorage.getBooksDirectory(context), "Series").apply { mkdirs() }
+        File(series, "One.epub").createNewFile()
+        File(series, "Two.epub").createNewFile()
         val first = LocalNovelFiles.volumeHash("One.epub")
         val second = LocalNovelFiles.volumeHash("Two.epub")
         val original = AudioState("audio", "sub", "One.mp3", "One.srt", lineIndex = 9, positionMs = 12345L)
@@ -199,8 +203,36 @@ class AudioFilesTest {
         AudioStore.load(context, "Series") shouldBe AudioState()
         val other = original.copy(audioName = "Two.mp3", srtName = "Two.srt", lineIndex = 3)
         AudioStore.save(context, AudioStore.open("Series/volumes/$second"), other)
-        AudioStore.deleteVolume(context, "Series", first)
+        AudioStore.deleteVolume(context, "Series", "One.epub")
         AudioStore.load(context, "Series/volumes/$first") shouldBe AudioState()
         AudioStore.load(context, "Series/volumes/$second") shouldBe other
+    }
+
+    @Test
+    fun `a single EPUB keeps an explicit unlink and playback preferences after upgrade`(@TempDir dir: File): Unit = runBlocking {
+        val context = mockk<Context>()
+        every { context.applicationContext } returns context
+        every { context.filesDir } returns dir
+        val book = File(BookStorage.getBooksDirectory(context), "Novel").apply { mkdirs() }
+        for (name in listOf("Novel.epub", "Novel.mp3", "Novel.srt")) File(book, name).createNewFile()
+        val saved = AudioState(filesUnlinked = true, speed = 1.5f, mode = PlayMode.MANUAL.name)
+        AudioStore.save(context, AudioStore.open(book.name), saved)
+        val key = listeningKey(book, LocalNovelFiles.extractedCacheRoot(context))
+        AudioStore.load(context, key) shouldBe saved
+        AudioStore.load(context, key) shouldBe saved
+    }
+
+    @Test
+    fun `migration preserves a named recording with an uppercase EPUB extension`(@TempDir dir: File): Unit = runBlocking {
+        val context = mockk<Context>()
+        every { context.applicationContext } returns context
+        every { context.filesDir } returns dir
+        val book = File(BookStorage.getBooksDirectory(context), "Title").apply { mkdirs() }
+        File(book, "Title.EPUB").createNewFile()
+        val saved = AudioState("a", "s", "Title.mp3", "Title.srt", lineIndex = 9, positionMs = 12000L)
+        AudioStore.save(context, AudioStore.open(book.name), saved)
+        val key = listeningKey(book, LocalNovelFiles.extractedCacheRoot(context))
+        AudioStore.load(context, key) shouldBe saved
+        AudioStore.load(context, book.name) shouldBe AudioState()
     }
 }

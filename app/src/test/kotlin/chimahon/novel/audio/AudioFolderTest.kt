@@ -334,4 +334,15 @@ class AudioFolderTest {
         File(direct, "Two.srt").createNewFile()
         folder.discover(AudioState(), volumeHash = second)?.audioName shouldBe "Two.mp3"
     }
+
+    @Test
+    fun `an EPUB named after its folder does not claim a removed sibling's audio`(@TempDir root: File) {
+        val book = File(root, "Series").apply { mkdir() }
+        for (name in listOf("Series.epub", "Two.epub", "Two.mp3", "Two.srt")) File(book, name).createNewFile()
+        val folder = checkNotNull(UniFile.fromFile(book))
+        val hash = LocalNovelFiles.volumeHash("Series.epub")
+        folder.discover(AudioState(), volumeHash = hash) shouldBe null
+        File(book, "Two.epub").delete() shouldBe true
+        folder.discover(AudioState(), volumeHash = hash) shouldBe null
+    }
 }

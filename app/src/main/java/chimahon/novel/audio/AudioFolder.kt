@@ -142,9 +142,8 @@ internal fun UniFile.discover(
     }
     val (audio, srt) = matchAudioFiles(uris.keys, lastAudio, lastSrt, epub, name) ?: return null
     // A named pair left behind by a removed volume must not be claimed by its sibling.
-    // Standalone books still accept a loose pair, including differently named files.
-    val standalone = volumes.size == 1 && (epub?.substringBeforeLast('.').equals(name, true) ||
-        !audio.substringBeforeLast('.').equals(srt.substringBeforeLast('.'), true))
+    // A folder sharing the remaining EPUB's name is not evidence of ownership.
+    val standalone = volumes.size == 1 && !audio.substringBeforeLast('.').equals(srt.substringBeforeLast('.'), true)
     if (volumeHash != null && !standalone) {
         val stem = requireNotNull(epub).substringBeforeLast('.')
         if (lastAudio == null && !audio.substringBeforeLast('.').equals(stem, true)) return null

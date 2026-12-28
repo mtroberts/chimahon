@@ -3,7 +3,9 @@ package chimahon.novel.audio
 import android.content.Context
 import androidx.core.util.AtomicFile
 import chimahon.novel.source.LocalNovelFiles
+import chimahon.novel.source.LocalVolumeOrder
 import dev.icerock.moko.resources.StringResource
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -89,24 +91,34 @@ object AudioStore {
         json.decodeFromString<AudioState>(AtomicFile(fileFor(context, key)).readFully().decodeToString())
     }.getOrNull()
 
-    // Old single-book saves have no EPUB identity. Only migrate when both attachment
-    // names identify this particular volume, leaving ambiguous links untouched.
-    private fun legacyVolume(context: Context, series: String, hash: String): AudioState? {
+    private fun AudioState.namesVolume(fileName: String): Boolean {
+        val stem = LocalVolumeOrder.stripEpubExtension(fileName)
+        return stem.equals(audioName?.substringBeforeLast('.'), true) &&
+            stem.equals(srtName?.substringBeforeLast('.'), true)
+    }
+
+    // Resolve against the actual EPUB filename. Reconstructing it from a media name
+    // changes the case-sensitive cache key for extensions such as .EPUB.
+    private suspend fun migrateVolume(context: Context, bookKey: String): AudioState? {
+        val hash = bookKey.substringAfter("/volumes/", "")
+        if (hash.isEmpty()) return null
+        val series = bookKey.substringBefore("/volumes/")
         val legacy = read(context, series) ?: return null
-        val stem = legacy.audioName?.substringBeforeLast('.') ?: return null
-        if (!stem.equals(legacy.srtName?.substringBeforeLast('.'), true)) return null
-        return legacy.takeIf { LocalNovelFiles.volumeHash("$stem.epub") == hash }
+        val volumes = withContext(Dispatchers.IO) { LocalNovelFiles.listVolumeFiles(context, series) }
+        val volume = volumes.singleOrNull { LocalNovelFiles.volumeHash(it.fileName) == hash } ?: return null
+        // An explicit unlink has no pair of filenames. Preserve it for a single book,
+        // but never assign a sibling's links or position based on folder order.
+        val unlinked = legacy.filesUnlinked && volumes.size == 1
+        if (!unlinked && volumes.singleOrNull { legacy.namesVolume(it.fileName) } != volume) return null
+        // The writer was free to process saves and deletions during the provider lookup.
+        read(context, bookKey)?.let { return it }
+        if (read(context, series) != legacy) return null
+        if (write(context, bookKey, legacy)) deleteKeys(context, setOf(series))
+        return legacy
     }
 
     suspend fun load(context: Context, bookKey: String, default: () -> AudioState = { AudioState() }): AudioState = withContext(writer) {
-        val state = read(context, bookKey) ?: run {
-            val series = bookKey.substringBefore("/volumes/")
-            val hash = bookKey.substringAfter("/volumes/", "")
-            if (hash.isEmpty()) return@run default()
-            val legacy = legacyVolume(context, series, hash) ?: return@run default()
-            if (write(context, bookKey, legacy)) deleteKeys(context, setOf(series))
-            legacy
-        }
+        val state = read(context, bookKey) ?: migrateVolume(context, bookKey) ?: default()
         if (state.mode == "QUOTES") state.copy(mode = PlayMode.MANUAL.name) else state
     }
 
@@ -128,10 +140,10 @@ object AudioStore {
         withContext(writer + NonCancellable) { deleteKeys(context, bookKeys) }
     }
 
-    internal suspend fun deleteVolume(context: Context, series: String, hash: String) {
+    internal suspend fun deleteVolume(context: Context, series: String, fileName: String) {
         withContext(writer + NonCancellable) {
-            val keys = mutableSetOf("$series/volumes/$hash")
-            if (legacyVolume(context, series, hash) != null) keys += series
+            val keys = mutableSetOf("$series/volumes/${LocalNovelFiles.volumeHash(fileName)}")
+            if (read(context, series)?.namesVolume(fileName) == true) keys += series
             deleteKeys(context, keys)
         }
     }

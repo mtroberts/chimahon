@@ -280,7 +280,7 @@ object LocalNovelFiles {
         val volCache = volumeCacheDir(context, stableId, volumeFileName)
         if (volCache.exists()) volCache.deleteRecursively()
         if (deleted) {
-            chimahon.novel.audio.AudioStore.deleteVolume(context, stableId, volCache.name)
+            chimahon.novel.audio.AudioStore.deleteVolume(context, stableId, volumeFileName)
         }
         deleted
     }
