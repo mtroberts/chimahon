@@ -10,15 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import chimahon.novel.data.BookStorage
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,13 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -61,7 +47,6 @@ import eu.kanade.tachiyomi.util.view.setSecureScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
@@ -93,34 +78,33 @@ class ChimaReaderActivity : NovelReaderActivity() {
     private var popupNativeNavigate: ((Int) -> Unit)? = null
     private val novelReaderSettings by lazy { chimahon.novel.data.NovelReaderSettings(this, getSettingsNamespace()) }
 
-    private var cachedActiveProfile: chimahon.anki.AnkiProfile? = null
-    private var cachedTermPaths: chimahon.DictionaryPaths? = null
-    private var cachedTermPathsRevision: Long = 0L
+    private val lookupCoordinator by lazy {
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderLookupCoordinator(
+            context = this,
+            scope = lifecycleScope,
+            repository = Injekt.get<DictionaryRepository>(),
+            resolveProfile = {
+                val prefs = Injekt.get<DictionaryPreferences>()
+                val novelId = bookMetadata?.id ?: ""
+                val novelSourceId = bookMetadata?.novelSourceId ?: 0L
+                val novelLang = bookMetadata?.lang?.takeIf { it.isNotBlank() }
+                    ?: sourceLangOf(novelSourceId)
+                prefs.profileResolver.resolve(
+                    novelId = novelId,
+                    sourceId = novelSourceId,
+                    sourceLang = novelLang,
+                )
+            },
+        )
+    }
     private var cachedNovelRow: tachiyomi.domain.novel.model.Novel? = null
     private val connectionsPreferences: ConnectionsPreferences by injectLazy()
     private var discordRpcJob: Job? = null
     private var discordRpcSession = 0L
     private var discordRpcStart = 0L
 
-    private fun getOrRefreshLookupPaths(): Pair<chimahon.anki.AnkiProfile, chimahon.DictionaryPaths> {
-        val prefs = Injekt.get<DictionaryPreferences>()
-        val novelId = bookMetadata?.id ?: ""
-        val novelSourceId = bookMetadata?.novelSourceId ?: 0L
-        val novelLang = bookMetadata?.lang?.takeIf { it.isNotBlank() }
-            ?: sourceLangOf(novelSourceId)
-        val profile = cachedActiveProfile ?: prefs.profileResolver.resolve(
-            novelId = novelId,
-            sourceId = novelSourceId,
-            sourceLang = novelLang,
-        ).also { cachedActiveProfile = it }
-        val dirRevision = java.io.File(getExternalFilesDir(null), "dictionaries").lastModified()
-        val paths = cachedTermPaths?.takeIf { cachedTermPathsRevision == dirRevision }
-            ?: getDictionaryPaths(this, profile).also {
-                cachedTermPaths = it
-                cachedTermPathsRevision = dirRevision
-            }
-        return profile to paths
-    }
+    private fun getOrRefreshLookupPaths(): Pair<chimahon.anki.AnkiProfile, chimahon.DictionaryPaths> =
+        lookupCoordinator.getOrRefreshPaths()
 
     /** Source lang fallback so empty-lang books still hit language match. */
     private fun sourceLangOf(sourceId: Long): String {
@@ -159,10 +143,8 @@ class ChimaReaderActivity : NovelReaderActivity() {
                         sourceLang = row.lang?.takeIf { it.isNotBlank() }
                             ?: sourceLangOf(row.source),
                     )
-                    cachedActiveProfile = profile
                     val paths = getDictionaryPaths(this, profile)
-                    cachedTermPaths = paths
-                    cachedTermPathsRevision = paths.revision
+                    lookupCoordinator.seed(profile, paths)
                 }
             }
         }
@@ -180,12 +162,10 @@ class ChimaReaderActivity : NovelReaderActivity() {
             .onEach(window::setSecureScreen)
             .launchIn(lifecycleScope)
 
-        val activeProfile = cachedActiveProfile ?: getOrRefreshLookupPaths().first
-        val warmPaths = cachedTermPaths ?: getDictionaryPaths(this, activeProfile)
-        cachedActiveProfile = activeProfile
-        cachedTermPaths = warmPaths
-        cachedTermPathsRevision = warmPaths.revision
+        val (activeProfile, warmPaths) = getOrRefreshLookupPaths()
         DictionaryNativeWarmup.warm(this)
+
+        onBackPressedDispatcher.addCallback(this, popupBackCallback)
 
         lifecycleScope.launch(Dispatchers.Default) {
             Injekt.get<DictionaryRepository>().warmUp(warmPaths, activeProfile.id)
@@ -202,8 +182,7 @@ class ChimaReaderActivity : NovelReaderActivity() {
         lifecycleScope.launch {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 prefs.rawActiveProfileId().changes().collect {
-                    cachedActiveProfile = null
-                    cachedTermPaths = null
+                    lookupCoordinator.invalidate()
                 }
             }
         }
@@ -211,20 +190,19 @@ class ChimaReaderActivity : NovelReaderActivity() {
         lifecycleScope.launch {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 prefs.rawProfiles().changes().collect {
-                    cachedActiveProfile = null
-                    cachedTermPaths = null
+                    lookupCoordinator.invalidate()
                 }
             }
         }
     }
 
     override fun getSettingsNamespace(): String? {
-        val profile = cachedActiveProfile ?: getOrRefreshLookupPaths().first
+        val profile = lookupCoordinator.cachedProfile ?: getOrRefreshLookupPaths().first
         return profile.id.takeIf { it.isNotEmpty() }
     }
 
     override fun shouldSnapLookupToWordStart(): Boolean {
-        val profile = cachedActiveProfile ?: getOrRefreshLookupPaths().first
+        val profile = lookupCoordinator.cachedProfile ?: getOrRefreshLookupPaths().first
         return chimahon.ocr.shouldScanWholeWord(profile.scanResolution, profile.languageCode)
     }
 
@@ -314,11 +292,12 @@ class ChimaReaderActivity : NovelReaderActivity() {
         val activeProfile: chimahon.anki.AnkiProfile,
         val screenshot: Bitmap? = null,
         val sentenceOffset: Int = 0,
-        val audio: chimahon.anki.LazyAnkiSentenceAudioProvider? = null,
+        val mediaRequest: chimahon.anki.AnkiMediaRequest? = null,
+        val deferredLookup: kotlinx.coroutines.Deferred<chimahon.DictionaryRepository.LookupResult2>? = null,
     )
 
-    private var lookupJob: kotlinx.coroutines.Job? = null
-    private var lookupGeneration = 0L
+    private var activeLookupGeneration: Long = 0L
+    private var popupContentReadyForGeneration: Long = 0L
     private var lookupStartTime: Long = 0L
 
     override suspend fun recognizeImage(bitmap: Bitmap, language: OcrLanguage): List<OcrResult> {
@@ -330,59 +309,108 @@ class ChimaReaderActivity : NovelReaderActivity() {
         return recognizePage(bitmap, resolvedLanguage)
     }
 
+    private val popupBackCallback = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            onDismissPopupRequested()
+        }
+    }
+
     override fun onLookupRequested(lookup: ReaderLookup) {
         val word = lookup.lookupText
-        val (profile, termPaths) = getOrRefreshLookupPaths()
-        cancelActiveLookup()
+        val vertical = if (lookup.fromReader) isVerticalWriting else lookup.vertical
+        val mediaRequest = lookup.audio?.let { chimahon.anki.AnkiMediaRequest(it) }
         lookupStartTime = SystemClock.elapsedRealtime()
-        // Set preliminary state with tap coordinates; refined to exact
-        // character position when rects arrive from the reader (match path).
-        lookupState = LookupState(
-            word, lookup.sentence, lookup.x, lookup.y, lookup.width, lookup.height,
-            if (lookup.fromReader) isVerticalWriting else lookup.vertical,
-            profile, lookup.screenshot, lookup.sentenceOffset, lookup.audio,
-        )
 
-        val generation = lookupGeneration
-        lookupJob = lifecycleScope.launch {
-            val firstMatched = try {
-                withContext(Dispatchers.Default) {
-                    Injekt.get<DictionaryRepository>().lookupWithSearchResolution(word, termPaths, profile)
-                        .results.firstOrNull()?.matched
+        val useDirectFastPath = lookupCoordinator.planBridge.isDirectReady()
+        val stateCommitted = java.util.concurrent.atomic.AtomicBoolean(false)
+        var startedRef: eu.kanade.tachiyomi.ui.reader.viewer.ReaderLookupCoordinator.StartedLookup? = null
+        fun commitComposeState() {
+            val s = startedRef ?: return
+            if (activeLookupGeneration != s.generation) return
+            if (!stateCommitted.compareAndSet(false, true)) return
+            lookupState = LookupState(
+                word = word,
+                sentence = lookup.sentence,
+                anchorX = lookup.x,
+                anchorY = lookup.y,
+                anchorWidth = lookup.width,
+                anchorHeight = lookup.height,
+                isVertical = vertical,
+                activeProfile = s.profile,
+                screenshot = lookup.screenshot,
+                mediaRequest = mediaRequest,
+                sentenceOffset = lookup.sentenceOffset,
+                deferredLookup = s.deferred,
+            )
+            popupVisible = true
+            isPopupActive = true
+            popupBackCallback.isEnabled = true
+        }
+
+        val started = lookupCoordinator.startLookup(
+            lookupString = word,
+            sentence = lookup.sentence,
+            sentenceOffset = lookup.sentenceOffset,
+            anchorX = lookup.x,
+            anchorY = lookup.y,
+            anchorWidth = lookup.width,
+            anchorHeight = lookup.height,
+            isVertical = vertical,
+            screenshot = lookup.screenshot,
+            mediaRequest = mediaRequest,
+            onDirectReveal = { generation, _ ->
+                runOnUiThread {
+                    if (activeLookupGeneration == generation) {
+                        onPopupContentReady(true)
+                    }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
+            },
+        ) { generation, result ->
+            val firstMatched = result?.results?.firstOrNull()?.matched
+            if (firstMatched != null && lookup.fromReader) {
+                val matchOffset = word.indexOf(firstMatched).coerceAtLeast(0)
+                val charCount = firstMatched.codePointCount(0, firstMatched.length)
+                withContext(Dispatchers.Main) {
+                    if (activeLookupGeneration != generation) return@withContext
+                    readerViewModel?.bridge?.send(
+                        chimahon.novel.ui.reader.ReaderCommand.GetSelectionBounds(charCount, matchOffset) { bounds ->
+                            if (bounds != null && activeLookupGeneration == generation &&
+                                lookupCoordinator.planBridge.overlapsDisplayedPopup(
+                                    bounds.left, bounds.top, bounds.width(), bounds.height(),
+                                )
+                            ) {
+                                lookupState = lookupState?.copy(
+                                    anchorX = bounds.left, anchorY = bounds.top,
+                                    anchorWidth = bounds.width(), anchorHeight = bounds.height(),
+                                )
+                            }
+                        },
+                    )
+                }
+            } else if (firstMatched == null && lookup.fromReader) {
+                withContext(Dispatchers.Main) {
+                    if (activeLookupGeneration != generation) return@withContext
+                    onDismissPopupRequested()
+                    readerViewModel?.bridge?.send(chimahon.novel.ui.reader.ReaderCommand.ClearSelection)
+                }
+            } else if (firstMatched == null && useDirectFastPath) {
+                withContext(Dispatchers.Main) {
+                    if (activeLookupGeneration == generation) {
+                        commitComposeState()
+                    }
+                }
             }
-            val bridge = readerViewModel?.bridge
-            if (firstMatched != null) lookupState = lookupState?.copy(word = firstMatched)
-            if (firstMatched != null && lookup.fromReader && bridge != null) {
-                val offset = word.indexOf(firstMatched).coerceAtLeast(0)
-                bridge.send(
-                    chimahon.novel.ui.reader.ReaderCommand.GetSelectionBounds(
-                        firstMatched.codePointCount(0, firstMatched.length), offset,
-                    ) { bounds ->
-                        // A late reply must not reopen a dismissed popup or move the next lookup.
-                        if (lookupGeneration == generation) {
-                            if (bounds != null) lookupState = lookupState?.copy(
-                                anchorX = bounds.left, anchorY = bounds.top,
-                                anchorWidth = bounds.width(), anchorHeight = bounds.height(),
-                            )
-                            popupVisible = true
-                            isPopupActive = true
-                        }
-                    },
-                )
-            } else if (lookup.fromReader) {
-                lookupState = null
-                popupVisible = false
-                isPopupActive = false
-                bridge?.send(chimahon.novel.ui.reader.ReaderCommand.ClearSelection)
-            } else {
-                popupVisible = true
-                isPopupActive = true
-            }
+        }
+        startedRef = started
+        activeLookupGeneration = started.generation
+        popupContentReadyForGeneration = 0L
+        isPopupActive = true
+        popupBackCallback.isEnabled = true
+
+        // When the pre-mounted popup surface is ready, PopupSession handles direct Card 0 bind,
+        // Anki, media, audio, and recursive promotion with ZERO Compose recompositions.
+        if (!useDirectFastPath) {
+            commitComposeState()
         }
     }
 
@@ -396,21 +424,25 @@ class ChimaReaderActivity : NovelReaderActivity() {
 
     override fun onDismissPopupRequested() {
         super.onDismissPopupRequested()
+        lookupState = null
         popupVisible = false
+        popupBackCallback.isEnabled = false
         cancelActiveLookup()
         isPopupActive = false
     }
 
     private fun cancelActiveLookup() {
-        lookupGeneration++
-        lookupJob?.cancel()
-        lookupJob = null
+        lookupCoordinator.cancel()
+        activeLookupGeneration = lookupCoordinator.currentGeneration
+        popupContentReadyForGeneration = 0L
     }
 
     private fun onPopupContentReady(ready: Boolean) {
-        if (ready && lookupStartTime > 0) {
-            Log.i("DictionaryLookup", "pipeline_ms=${SystemClock.elapsedRealtime() - lookupStartTime}")
-            lookupStartTime = 0
+        if (ready) {
+            if (popupContentReadyForGeneration == activeLookupGeneration) return
+            popupContentReadyForGeneration = activeLookupGeneration
+            val elapsed = SystemClock.elapsedRealtime() - lookupStartTime
+            Log.i("DictionaryLookup", "pipeline_ms=$elapsed")
         }
     }
 
@@ -436,48 +468,51 @@ class ChimaReaderActivity : NovelReaderActivity() {
         }
         eu.kanade.presentation.theme.TachiyomiTheme {
             val state = lookupState
-            if (state != null || popupVisible) {
-                val popupState = state ?: LookupState("", "", 0f, 0f, 0f, 0f, isVerticalWriting, chimahon.anki.AnkiProfile.EMPTY)
+            val popupState = state ?: LookupState(
+                "", "", 0f, 0f, 0f, 0f, isVerticalWriting,
+                lookupCoordinator.cachedProfile ?: chimahon.anki.AnkiProfile.EMPTY,
+            )
 
-                OcrLookupPopup(
-                    visible = popupVisible,
-                    lookupString = if (popupVisible) popupState.word else "",
-                    fullText = popupState.sentence,
-                    charOffset = popupState.sentenceOffset,
-                    onDismiss = ::onDismissPopupRequested,
-                    repository = repo,
-                    anchorX = popupState.anchorX,
-                    anchorY = popupState.anchorY,
-                    anchorWidth = popupState.anchorWidth,
-                    anchorHeight = popupState.anchorHeight,
-                    isVertical = popupState.isVertical,
-                    activeProfile = if (popupVisible) getOrRefreshLookupPaths().first else popupState.activeProfile,
-                    type = "novel",
-                    mediaInfo = mediaInfo,
-                    mediaRequest = popupState.audio?.let { chimahon.anki.AnkiMediaRequest(it) },
-                    onRequestScreenshot = if (popupState.screenshot != null) {
-                        { popupState.screenshot }
-                    } else {
-                        null
-                    },
-                    onRequestCover = {
-                        withContext(Dispatchers.IO) {
-                            resolveNovelCoverBytes()
-                        }
-                    },
-                    onCropTriggered = null,
-                    usePopup = false,
-                    // Novel reader: rects already sent by onLookupRequested; no OCR block to refine
-                    onTermMatched = null,
-                    onContentReadyChange = ::onPopupContentReady,
-                    // The novel SSIV owns outside-tap routing so another OCR word can be
-                    // selected while this popup is already visible.
-                    dismissOnOutsideTap = false,
-                    onNativeNavigateReady = { popupNativeNavigate = it },
-                    modifier = Modifier,
-                    titleId = bookMetadata?.id,
-                )
-            }
+            OcrLookupPopup(
+                visible = popupVisible,
+                lookupString = if (popupVisible) popupState.word else "",
+                fullText = popupState.sentence,
+                charOffset = popupState.sentenceOffset,
+                onDismiss = ::onDismissPopupRequested,
+                mediaRequest = popupState.mediaRequest,
+                repository = repo,
+                anchorX = popupState.anchorX,
+                anchorY = popupState.anchorY,
+                anchorWidth = popupState.anchorWidth,
+                anchorHeight = popupState.anchorHeight,
+                isVertical = popupState.isVertical,
+                activeProfile = popupState.activeProfile,
+                initialLookupDeferred = if (popupVisible) popupState.deferredLookup else null,
+                planBridge = lookupCoordinator.planBridge,
+                type = "novel",
+                mediaInfo = mediaInfo,
+                onRequestScreenshot = if (popupState.screenshot != null) {
+                    { popupState.screenshot }
+                } else {
+                    null
+                },
+                onRequestCover = {
+                    withContext(Dispatchers.IO) {
+                        resolveNovelCoverBytes()
+                    }
+                },
+                onCropTriggered = null,
+                usePopup = false,
+                // Novel reader: rects already sent by onLookupRequested; no OCR block to refine
+                onTermMatched = null,
+                onContentReadyChange = ::onPopupContentReady,
+                // The novel SSIV owns outside-tap routing so another OCR word can be
+                // selected while this popup is already visible.
+                dismissOnOutsideTap = false,
+                onNativeNavigateReady = { popupNativeNavigate = it },
+                modifier = Modifier,
+                titleId = bookMetadata?.id,
+            )
         }
     }
 
